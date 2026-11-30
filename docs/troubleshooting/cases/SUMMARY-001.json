@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "id": "SUMMARY-001",
+  "title": "总结返回确认语或前缀误判",
+  "component": "summaries.output-validation",
+  "status": "implemented_pending_release",
+  "updated_at": "2026-11-30",
+  "timezone": "Asia/Singapore",
+  "symptoms": [
+    "模型返回了操作确认而非总结，请重新生成"
+  ],
+  "diagnostic_codes": [
+    "summary_confirmation",
+    "summary_structure",
+    "accepted",
+    "other_validation"
+  ],
+  "evidence": {
+    "confirmed": [
+      "读取87/87条完成",
+      "模型调用completed，耗时约11.6秒",
+      "旧确认前缀规则抛错",
+      "无发布分段"
+    ],
+    "unknown": [
+      "具体响应正文",
+      "是否确认语后附有完整总结",
+      "模型偏离指令的内部原因"
+    ]
+  },
+  "match_conditions": [
+    {
+      "field": "job.status",
+      "op": "eq",
+      "value": "failed"
+    },
+    {
+      "field": "job.error",
+      "op": "contains",
+      "value": "模型返回了操作确认而非总结"
+    }
+  ],
+  "actions": [
+    {
+      "id": "inspect_summary_validation",
+      "permission": "summary.read_own",
+      "side_effect": "none",
+      "preconditions": [
+        "验证任务/机器人/群的资源归属"
+      ],
+      "requires_confirmation": false,
+      "implemented": false
+    },
+    {
+      "id": "create_summary_recovery_preview",
+      "permission": "summary.generate_own",
+      "side_effect": "model_tokens",
+      "preconditions": [
+        "failed任务",
+        "零发送分段且无uncertain回执",
+        "当前群/模型/Key授权有效",
+        "用户选择原范围"
+      ],
+      "requires_confirmation": true,
+      "implemented": false
+    }
+  ],
+  "stop_conditions": [
+    "发送不确定或已有发送分段",
+    "配置/权限改变",
+    "模型或任务预算不足",
+    "一次纠正后仍失败"
+  ],
+  "verification": [
+    "正常总结一次调用",
+    "短确认前缀+完整内置报告只清理前缀",
+    "不完整输出最多纠正一次",
+    "两次失败不产生发送分段",
+    "取消与配置变化阻止重试",
+    "诊断中没有原始请求/响应"
+  ],
+  "privacy": {
+    "raw_response_stored": false,
+    "metadata_fields": [
+      "attempt",
+      "characters",
+      "sha256",
+      "code",
+      "removed_preamble"
+    ],
+    "cleanup": "随任务取消清理、删除或既有保留策略处理"
+  },
+  "incident": {
+    "date": "2026-11-30",
+    "time": "18:50",
+    "read_messages": 87,
+    "model": "gpt-5.6-terra",
+    "original_response_available": false
+  },
+  "release": {
+    "dev_pr": null,
+    "prod_pr": null,
+    "deployed_commit": null
+  },
+  "rollback": "按生产发布规范回退应用版本，不回滚实时账本或用户配置"
+}
