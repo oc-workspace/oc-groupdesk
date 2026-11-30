@@ -99,9 +99,9 @@
     "original_response_available": false
   },
   "release": {
-    "dev_pr": "https://github.com/oc-workspace/oc-groupdesk/pull/29",
-    "prod_pr": "https://github.com/oWinnieo/oc-groupdesk/pull/171",
-    "deployed_commit": "1930c732f9c3ab7d5651770b011ec864932a32a3"
+    "dev_pr": "https://github.com/oc-workspace/oc-groupdesk/pull/32",
+    "prod_pr": "https://github.com/oWinnieo/oc-groupdesk/pull/174",
+    "deployed_commit": "ba8f5bfd3faf8757811793defa7edf06fc763a24"
   },
   "rollback": "按生产发布规范回退应用版本，不回滚实时账本或用户配置",
   "followup_incidents": [
@@ -125,7 +125,37 @@
       "parts": 0,
       "reproduction": "同一路由和材料可复现必需章节缺失；不是原响应还原",
       "supplementary_fix": "程序生成的显式用户任务及服务端具体缺项反馈",
-      "release_status": "pending"
+      "release_status": "deployed",
+      "release": {
+        "dev_pr": "https://github.com/oc-workspace/oc-groupdesk/pull/32",
+        "prod_pr": "https://github.com/oWinnieo/oc-groupdesk/pull/174",
+        "deployed_commit": "ba8f5bfd3faf8757811793defa7edf06fc763a24"
+      },
+      "actual_candidate_verification": {
+        "model": "gpt-5.6-terra",
+        "source_count": 96,
+        "attempts": 1,
+        "characters": 1981,
+        "format": "accepted",
+        "source_times": "accepted",
+        "published": false
+      },
+      "production_preview": {
+        "status": "preview",
+        "wants_publish": false,
+        "source_count": 96,
+        "window": "2026-11-30 00:00:00—23:32:30 Asia/Singapore",
+        "attempts": 1,
+        "raw_characters": 2200,
+        "report_characters": 2175,
+        "error": null,
+        "parts": 0
+      }
     }
-  ]
+  ],
+  "initial_fix_release": {
+    "dev_pr": "https://github.com/oc-workspace/oc-groupdesk/pull/29",
+    "prod_pr": "https://github.com/oWinnieo/oc-groupdesk/pull/171",
+    "deployed_commit": "1930c732f9c3ab7d5651770b011ec864932a32a3"
+  }
 }
