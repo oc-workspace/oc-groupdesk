@@ -14,7 +14,7 @@ def replace(source, old, new):
 
 def install(root):
     files={name:(root/name).read_text() for name in (
-        'limits/policy.py','limits/group_guard.py','bridge/app.py','patched/reasoning_engine.py')}
+        'limits/policy.py','limits/group_guard.py','bridge/app.py','patched/reasoning_engine.py','patched/send_service.py')}
     name='limits/policy.py'
     files[name]=replace(files[name],'            frequency.init(db)\n',
         '            frequency.init(db)\n            import chat_reliability\n            chat_reliability.init(db)\n')
@@ -101,6 +101,14 @@ def install(root):
                         self.health.pop('request_status_error',None)
                     except Exception as exc:
                         self.health['request_status_error']=type(exc).__name__"""
+    files[name]=replace(files[name],old,new)
+    name='patched/send_service.py'
+    old="    outbound_message.initialized = True\n    return outbound_message"
+    new="""    outbound_message.initialized = True
+    if target_stream.platform == "wechat_linux":
+        from group_guard import stamp_outbound
+        stamp_outbound(outbound_message)
+    return outbound_message"""
     files[name]=replace(files[name],old,new)
     # Validation of every target precedes any write.
     for name,source in files.items():

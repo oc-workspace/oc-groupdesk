@@ -24,7 +24,7 @@ if not re.fullmatch('[a-f0-9]{32}',args.bot) or not re.fullmatch('[a-f0-9]{40}',
 stack=Path('/opt/docker/oc-projects/groupdesk-bots')/args.bot
 persist=Path('/opt/persist/groupdesk-bots')/args.bot
 runtime=stack/'runtime'
-names=['limits/policy.py','limits/group_guard.py','bridge/app.py','patched/reasoning_engine.py']
+names=['limits/policy.py','limits/group_guard.py','bridge/app.py','patched/reasoning_engine.py','patched/send_service.py']
 baseline=json.loads(args.baseline.read_text())
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 for name in names:

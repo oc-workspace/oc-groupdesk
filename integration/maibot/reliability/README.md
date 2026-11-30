@@ -19,3 +19,5 @@ install.py 对既有 limits/policy.py、limits/group_guard.py、bridge/app.py �
 test_reliability.py 使用临时 SQLite 与合成任务验证失败释放、模型预约保护、发送在途保护、Replyer 重试、重启去重和终结超时。test_native_queue.py 在已打补丁的真实 Policy 上验证超合并窗口排队、原成员目标、去重、过期和关闭行为。测试需提供原生 Policy 依赖和静态限额配置，连接与快照路径应指向不存在的合成路径。
 
 服务端回归覆盖请求转换、指令边界、多媒体拒绝、独立计量、第二次失败停止、取消、暂态错误和按群授权。实群不发送测试消息。发布后通过合成模型请求、后台记录和运行端只读状态验收。
+
+真实出站入口为 send_service.py 的 _build_outbound_session_message。微信消息构造成功后必须调用 group_guard.stamp_outbound，在模型循环结束前标记发送中。test_real_send_entry.py 执行实际函数体并接入真实 Policy，模拟循环结束后三秒再到达桥接，验证任务仍可发送，且未归属或构造失败的消息不会标记其他请求。
