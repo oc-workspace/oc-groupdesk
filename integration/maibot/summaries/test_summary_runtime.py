@@ -204,4 +204,59 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
    await s.commands(self.bridge,self.chat,self.p)
   self.assertEqual([call.args[1]['text'] for call in api.call_args_list],forms)
   self.assertEqual(acked,[1,2,3,4])
+ async def test_new_command_started_notice_is_native_mentioned_and_deduplicated_per_job(self):
+  at=time.time();acked=[]
+  self.bridge.agent.summary_command_page=lambda chat:('a'*32,[{'seq':2,'is_self':0,'msg_type':1,'sender_id':'member','server_id':'12','content':'/generate-summary today','source_at':at,'observed_at':at}])
+  self.bridge.agent.ack_summary_command=lambda *a:acked.append(a[-1])
+  self.bridge.agent.namespace=lambda epoch:1010000000000
+  self.bridge.agent.reply_member=lambda chat,seq:'Alice'
+  self.bridge.agent.wait_delivery=lambda queued,timeout:self.make_receipt(queued.seq)
+  result={'state':'in_progress','job_id':'12345678-1234-1234-1234-123456789abc','notify_started':True,'start_notice_text':'开始制作总结，稍等'}
+  with patch.object(s.gd,'api',return_value=result),patch.object(s.gd,'check_remote_revision',return_value=True):
+   await s.commands(self.bridge,self.chat,self.p)
+   await s.commands(self.bridge,self.chat,self.p)
+  self.assertEqual(len(self.sent),1);self.assertEqual(self.sent[0][0][1],'开始制作总结，稍等')
+  self.assertEqual(self.sent[0][1]['mentions'],('Alice',));self.assertEqual(acked,[2,2])
+ async def test_started_notice_quotes_original_command_when_member_cannot_be_proven(self):
+  quotes=[]
+  self.bridge.agent.send_native_quote=lambda *a,**k:quotes.append((a,k)) or N(seq=50)
+  self.bridge.agent.wait_delivery=lambda *a,**k:N(seq=50,delivery_status='sent')
+  result={'job_id':'12345678-1234-1234-1234-123456789abc','start_notice_text':'开始制作总结，稍等','_epoch':'a'*32,'_source_seq':1,'_server_id':'123','_command':'/generate-summary'}
+  with patch.object(s.gd,'check_remote_revision',return_value=True):await s.notify_started(self.bridge,self.chat,result)
+  self.assertEqual(quotes[0][0],(1,'123','/generate-summary','开始制作总结，稍等'));self.assertFalse(self.sent)
+ async def test_pending_started_notice_is_not_resubmitted_or_sent_without_permission(self):
+  self.bridge.agent.namespace=lambda epoch:1010000000000;self.bridge.agent.reply_member=lambda *a:'Alice'
+  self.bridge.agent.wait_delivery=lambda *a,**k:(_ for _ in ()).throw(TimeoutError())
+  result={'job_id':'12345678-1234-1234-1234-123456789abc','start_notice_text':'开始制作总结，稍等','_epoch':'a'*32,'_source_seq':1,'_server_id':'123','_command':'/generate-summary'}
+  with patch.object(s.gd,'check_remote_revision',return_value=True):
+   await s.notify_started(self.bridge,self.chat,result);await s.notify_started(self.bridge,self.chat,result)
+  self.assertEqual(len(self.sent),1);self.assertEqual(self.bridge.health['summary_start_notice_error'],'notice_pending')
+  self.bridge.control=lambda:{'enabled':False,'send_enabled':True};result['job_id']='22345678-1234-1234-1234-123456789abc'
+  with patch.object(s.gd,'check_remote_revision',side_effect=AssertionError('paused')):await s.notify_started(self.bridge,self.chat,result)
+  self.assertEqual(len(self.sent),1)
+ async def test_start_notice_submission_timeout_without_queue_id_stays_uncertain(self):
+  self.bridge.agent.namespace=lambda epoch:1010000000000;self.bridge.agent.reply_member=lambda *a:'Alice'
+  self.bridge.agent.send_text=lambda *a,**k:(_ for _ in ()).throw(TimeoutError())
+  result={'job_id':'12345678-1234-1234-1234-123456789abc','start_notice_text':'开始制作总结，稍等','_epoch':'a'*32,'_source_seq':1,'_server_id':'123','_command':'/generate-summary'}
+  with patch.object(s.gd,'check_remote_revision',return_value=True):
+   await s.notify_started(self.bridge,self.chat,result);self.bridge.agent.send_text=self.send;await s.notify_started(self.bridge,self.chat,result)
+  self.assertFalse(self.sent);self.assertEqual(self.bridge.health['summary_start_notice_error'],'notice_uncertain')
+  self.assertEqual(self.db.execute('SELECT state FROM outbound').fetchone()[0],'uncertain')
+ async def test_start_notice_never_mentions_everyone(self):
+  self.bridge.agent.namespace=lambda epoch:1010000000000;self.bridge.agent.reply_member=lambda *a:'所有人';quotes=[]
+  self.bridge.agent.send_native_quote=lambda *a,**k:quotes.append(a) or N(seq=50)
+  self.bridge.agent.wait_delivery=lambda *a,**k:N(seq=50,delivery_status='sent')
+  result={'job_id':'12345678-1234-1234-1234-123456789abc','start_notice_text':'开始制作总结，稍等','_epoch':'a'*32,'_source_seq':1,'_server_id':'123','_command':'/generate-summary'}
+  with patch.object(s.gd,'check_remote_revision',return_value=True):await s.notify_started(self.bridge,self.chat,result)
+  self.assertFalse(self.sent);self.assertEqual(quotes[0][1],'123')
+ async def test_temporarily_unavailable_start_authorization_does_not_consume_command(self):
+  at=time.time();acked=[]
+  self.bridge.agent.summary_command_page=lambda chat:('a'*32,[{'seq':2,'is_self':0,'msg_type':1,'sender_id':'member','server_id':'12','content':'/generate-summary today','source_at':at,'observed_at':at}])
+  self.bridge.agent.ack_summary_command=lambda *a:acked.append(a[-1]);self.bridge.agent.namespace=lambda epoch:1010000000000;self.bridge.agent.reply_member=lambda *a:'Alice'
+  self.bridge.agent.wait_delivery=lambda queued,timeout:self.make_receipt(queued.seq)
+  result={'state':'in_progress','job_id':'12345678-1234-1234-1234-123456789abc','notify_started':True,'start_notice_text':'开始制作总结，稍等'}
+  with patch.object(s.gd,'api',return_value=result),patch.object(s.gd,'check_remote_revision',return_value=False):await s.commands(self.bridge,self.chat,self.p)
+  self.assertFalse(acked);self.assertFalse(self.sent)
+  with patch.object(s.gd,'api',return_value={**result,'state':'already_processed'}),patch.object(s.gd,'check_remote_revision',return_value=True):await s.commands(self.bridge,self.chat,self.p)
+  self.assertEqual(acked,[2]);self.assertEqual(len(self.sent),1)
 if __name__=='__main__':unittest.main()
