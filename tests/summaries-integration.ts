@@ -416,3 +416,10 @@ test('configuration changes between repair attempts block the second model call'
  const g=await freshSummaryGroup(),id=await create(g);await source(id,'wechat_database',g);let calls=0;
  await processSummary(async()=>{calls++;await pool.query('UPDATE groups SET revision=revision+1 WHERE id=$1',[g.id]);return {choices:[{message:{content:'已收到记录，请选择总结模板再继续下一步。'}}]};});assert.equal(calls,1);assert.equal((await job(id)).status,'failed');assert.equal((await pool.query('SELECT 1 FROM summary_parts WHERE job_id=$1',[id])).rowCount,0);
 });
+
+
+test('structural correction names missing fields and supplies explicit task options without changing cached source',async()=>{
+ const g=await freshSummaryGroup(),id=await create(g);await source(id,'wechat_database',g);let calls=0,inputSeen='';
+ await processSummary(async(_c,_m,rules,input,options)=>{calls++;assert(options?.inputInstruction?.includes('现在执行群聊总结任务'));if(calls===1){inputSeen=input;return {choices:[{message:{content:'这是合成的无章节报告，正文内容正常但缺少模板要求的三个章节。'}}]};}assert.equal(input,inputSeen);assert(rules.includes('上轮具体校验缺项：缺少或顺序错误'));return {choices:[{message:{content:report}}]};});
+ const j=await job(id);assert.equal(j.status,'preview',j.error);assert.equal(calls,2);assert.match(j.progress.output_validation.attempts[0].detail,/缺少或顺序错误/);
+});

@@ -86,7 +86,8 @@
       "characters",
       "sha256",
       "code",
-      "removed_preamble"
+      "removed_preamble",
+      "detail"
     ],
     "cleanup": "随任务取消清理、删除或既有保留策略处理"
   },
@@ -102,5 +103,29 @@
     "prod_pr": "https://github.com/oWinnieo/oc-groupdesk/pull/171",
     "deployed_commit": "1930c732f9c3ab7d5651770b011ec864932a32a3"
   },
-  "rollback": "按生产发布规范回退应用版本，不回滚实时账本或用户配置"
+  "rollback": "按生产发布规范回退应用版本，不回滚实时账本或用户配置",
+  "followup_incidents": [
+    {
+      "date": "2026-11-30",
+      "time": "23:32",
+      "source_count": 96,
+      "source_characters": 1507,
+      "model": "gpt-5.6-terra",
+      "attempts": [
+        {
+          "characters": 73,
+          "code": "summary_structure"
+        },
+        {
+          "characters": 1236,
+          "code": "summary_structure"
+        }
+      ],
+      "original_response_available": false,
+      "parts": 0,
+      "reproduction": "同一路由和材料可复现必需章节缺失；不是原响应还原",
+      "supplementary_fix": "程序生成的显式用户任务及服务端具体缺项反馈",
+      "release_status": "pending"
+    }
+  ]
 }
