@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "id": "CHAT-003",
+  "title": "模型请求失败或协议格式不兼容",
+  "component": "model.transport",
+  "status": "deployed",
+  "updated_at": "2026-11-30",
+  "evidence_status": "historically_verified",
+  "current_runtime_verified": false,
+  "incident_dates": [
+    "2026-11-01",
+    "2026-11-24"
+  ],
+  "symptoms": [
+    "群内点名后未见回复"
+  ],
+  "diagnostic_codes": [],
+  "diagnostic_code_status": "not_added_to_runtime_by_this_documentation",
+  "evidence": {
+    "confirmed": [
+      "11/24 上游400被包装成502，触发无效重试，是群回复卡住长期修复的一部分。",
+      "11/01 真实日志发现 Gemini generateContent 拒绝 tool 角色，以及达到 max_tokens 却无可见输出。",
+      "模型不可达也曾造成入群问候明确失败，见11/16记录。"
+    ],
+    "unknown": [
+      "不能把所有400都归因同一格式；同类结构化请求在线上也曾直接成功。",
+      "503/鉴权/额度/网络故障均应检查实际错误；模型名称或 slot 名不能证明真实调用模型。"
+    ]
+  },
+  "match_conditions": [],
+  "diagnosis_steps": [
+    "先确认来源已入场，再查所选Key别名、实际模型、协议、HTTP状态、错误码及调用计量。",
+    "区分接口不可达、提供商拒绝、协议不兼容与正常200但内容/工具无效。",
+    "确认有发送记录前不得将重复调用当作补答已成功。"
+  ],
+  "historical_remediation": [
+    "保留上游错误状态与固定错误码。",
+    "仅符合明确400/422格式拒绝条件的 Responses 文本请求做一次兼容转换；独立计量、共享原超时和取消，不转换图片或不透明记录。",
+    "Gemini 工具结果按 functionResponse/user Content 适配；思考配置修正仅针对历史选定型号，不推广到所有模型。"
+  ],
+  "actions": [
+    {
+      "id": "inspect_chat_003",
+      "permission": "resource_owner_read_design_only",
+      "side_effect": "none",
+      "preconditions": [
+        "登录用户的机器人、群、任务归属核验",
+        "匹配实际观测证据，不能仅凭无回复症状"
+      ],
+      "requires_confirmation": false,
+      "implemented": false
+    }
+  ],
+  "stop_conditions": [
+    "目标或来源不可信",
+    "已发送/在途/发送结果不确定",
+    "配置暂停、权限变化或过期",
+    "不满足对应修复前置条件"
+  ],
+  "verification": [
+    "失败分类可追踪；第二次失败停止。",
+    "模型成功还需后续工具、发送与回执确认。"
+  ],
+  "privacy": {
+    "raw_response_stored": false,
+    "metadata_fields": [
+      "stage",
+      "timestamps",
+      "error_class",
+      "code_version"
+    ],
+    "cleanup": "跟随任务既有取消、删除与保留规则，不新增正文留存"
+  },
+  "sources": [
+    "docs/progress/2026-11-01.md",
+    "docs/progress/2026-11-16.md",
+    "docs/progress/2026-11-24.md"
+  ],
+  "release": {
+    "historical_refs": [
+      "生产PR165、166：上游错误与兼容重试"
+    ],
+    "current_runtime_verified": false
+  },
+  "rollback": "文档更新无需运行端回滚；实际恢复须按对应已发布组件的基线/备份和生产流程，不回滚实时账本或用户设置"
+}

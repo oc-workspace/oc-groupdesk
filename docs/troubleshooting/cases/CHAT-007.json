@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "id": "CHAT-007",
+  "title": "回答已生成却被误判静默，任务过早释放",
+  "component": "maibot.send-lifecycle",
+  "status": "deployed",
+  "updated_at": "2026-11-30",
+  "evidence_status": "historically_verified",
+  "current_runtime_verified": false,
+  "incident_dates": [
+    "2026-11-30"
+  ],
+  "symptoms": [
+    "群内点名后未见回复"
+  ],
+  "diagnostic_codes": [],
+  "diagnostic_code_status": "not_added_to_runtime_by_this_documentation",
+  "evidence": {
+    "confirmed": [
+      "点名数秒内采集，模型正常返回并生成回答。",
+      "12:52:33 模型循环结束时被误判静默并释放，12:52:36 正文到桥接时被活动任务校验拒绝。",
+      "先前补丁仅在 stamp_outbound 实现发送中保护，实际 send_service 构造入口未调用；原测试遗漏真实入口。"
+    ],
+    "unknown": [
+      "修复这条竞态不代表所有静默都是故障，模型可按规则主动选择沉默。"
+    ]
+  },
+  "match_conditions": [],
+  "diagnosis_steps": [
+    "对齐 source→turn→模型完成→outcome→bridge→sends 的同任务时间线。",
+    "有回答但 sends 无记录时检查是否提前 idle_released，而非立即重启模型。"
+  ],
+  "historical_remediation": [
+    "在实际 _build_outbound_session_message 微信消息成功返回前调用 stamp_outbound。",
+    "安装、基线哈希和回滚覆盖实际发送文件；保留原消息锚点和发送去重。"
+  ],
+  "actions": [
+    {
+      "id": "inspect_chat_007",
+      "permission": "resource_owner_read_design_only",
+      "side_effect": "none",
+      "preconditions": [
+        "登录用户的机器人、群、任务归属核验",
+        "匹配实际观测证据，不能仅凭无回复症状"
+      ],
+      "requires_confirmation": false,
+      "implemented": false
+    }
+  ],
+  "stop_conditions": [
+    "目标或来源不可信",
+    "已发送/在途/发送结果不确定",
+    "配置暂停、权限变化或过期",
+    "不满足对应修复前置条件"
+  ],
+  "verification": [
+    "旧真实构造函数负向稳定复现。",
+    "新真实构造函数结束循环后延迟3秒仍通过 Policy 发送准入。",
+    "原任务不因修复自动重放。"
+  ],
+  "privacy": {
+    "raw_response_stored": false,
+    "metadata_fields": [
+      "stage",
+      "timestamps",
+      "error_class",
+      "code_version"
+    ],
+    "cleanup": "跟随任务既有取消、删除与保留规则，不新增正文留存"
+  },
+  "sources": [
+    "docs/progress/2026-11-30.md"
+  ],
+  "release": {
+    "historical_refs": [
+      "生产PR169；运行端fffb2f08c91ce8fdc07b342506463ad655f731e9；21项运行端回归"
+    ],
+    "current_runtime_verified": false
+  },
+  "rollback": "文档更新无需运行端回滚；实际恢复须按对应已发布组件的基线/备份和生产流程，不回滚实时账本或用户设置"
+}

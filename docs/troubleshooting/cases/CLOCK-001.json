@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "id": "CLOCK-001",
+  "title": "跨设备时钟偏差引起确认判断异常（不是已证明的树莓派长期漂移漏答）",
+  "component": "clock.cross-device",
+  "status": "investigating",
+  "updated_at": "2026-11-30",
+  "evidence_status": "verified_related_not_confirmed_reply_cause",
+  "current_runtime_verified": false,
+  "incident_dates": [
+    "2026-10-31",
+    "2026-11-13"
+  ],
+  "symptoms": [
+    "跨设备时钟偏差导致配置确认状态异常"
+  ],
+  "diagnostic_codes": [],
+  "diagnostic_code_status": "not_added_to_runtime_by_this_documentation",
+  "evidence": {
+    "confirmed": [
+      "10/31 浏览器设备与服务器同一时点约69秒偏差，旧未来时间阈值误报确认异常，属于前端状态计算。",
+      "11/13 有已合并的群总结命令及发送确认时钟兼容提交，使用有界时间偏差和原始/首次观测时间区分。",
+      "上述证据不能直接推出树莓派因长期运行产生漂移，更不能推出普通回复的单次模型超时由此导致。"
+    ],
+    "unknown": [
+      "用户提出的“树莓派运行久了→漂移→普通回复超时”因果链未在本次核实资料中证实。",
+      "兼容测试中的86秒偏差是合成夹具，不是某次真实树莓派测量。"
+    ]
+  },
+  "match_conditions": [],
+  "diagnosis_steps": [
+    "同时记录设备UTC、控制面UTC、HTTP Date、来源时间和首次观测时间，区分时区显示与时钟偏差。",
+    "若怀疑树莓派漂移，另行只读采集NTP同步状态和偏差，结合受影响任务时序判断。",
+    "不能因界面显示未确认就认定机器人没有应用配置或没有回复。"
+  ],
+  "historical_remediation": [
+    "前端按同源HTTP Date校准确认判断；不改设备全局时钟。",
+    "历史发送确认只在同群、同消息和内容校验等条件满足时容忍有界偏差，不无限放宽过期门控。",
+    "本次仅记录核实结论，不校时、不改超时、不将待证实因果写成已修复。"
+  ],
+  "actions": [
+    {
+      "id": "inspect_clock_001",
+      "permission": "resource_owner_read_design_only",
+      "side_effect": "none",
+      "preconditions": [
+        "登录用户的机器人、群、任务归属核验",
+        "匹配实际观测证据，不能仅凭无回复症状"
+      ],
+      "requires_confirmation": false,
+      "implemented": false
+    }
+  ],
+  "stop_conditions": [
+    "目标或来源不可信",
+    "已发送/在途/发送结果不确定",
+    "配置暂停、权限变化或过期",
+    "不满足对应修复前置条件"
+  ],
+  "verification": [
+    "真实过期仍失效，无效HTTP头不污染判断。",
+    "对普通点名漏答的时钟原因须有对应任务证据才可确诊。"
+  ],
+  "privacy": {
+    "raw_response_stored": false,
+    "metadata_fields": [
+      "stage",
+      "timestamps",
+      "error_class",
+      "code_version"
+    ],
+    "cleanup": "跟随任务既有取消、删除与保留规则，不新增正文留存"
+  },
+  "sources": [
+    "docs/progress/2026-10-31.md",
+    "docs/progress/2026-11-14.md"
+  ],
+  "release": {
+    "historical_refs": [
+      "40152f7：前端服务端时间校准",
+      "dc707a8：总结命令时钟",
+      "c5648b4：有界偏差送达确认"
+    ],
+    "current_runtime_verified": false
+  },
+  "rollback": "文档更新无需运行端回滚；实际恢复须按对应已发布组件的基线/备份和生产流程，不回滚实时账本或用户设置"
+}

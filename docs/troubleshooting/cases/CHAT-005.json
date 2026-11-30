@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "id": "CHAT-005",
+  "title": "模型工具参数不合法，随后直接结束",
+  "component": "maibot.reply-tool",
+  "status": "deployed",
+  "updated_at": "2026-11-30",
+  "evidence_status": "historically_verified",
+  "current_runtime_verified": false,
+  "incident_dates": [
+    "2026-11-01",
+    "2026-11-03"
+  ],
+  "symptoms": [
+    "群内点名后未见回复"
+  ],
+  "diagnostic_codes": [],
+  "diagnostic_code_status": "not_added_to_runtime_by_this_documentation",
+  "evidence": {
+    "confirmed": [
+      "11/01 20:29 点名已采集入场，模型调用 reply 缺必需 msg_id，工具拒绝后模型 stop，没有发送。",
+      "11/03 13:23 点名的 reply_reference 应为字符串，却被模型填成含 message_id/reply_direction 的对象；在 Replyer 前被拒绝，模型随后结束。"
+    ],
+    "unknown": [
+      "不能凭模型正常返回就认定已生成并提交回答。",
+      "受限兼容只覆盖已验证形态，不能保证以后所有工具调用均合法。"
+    ]
+  },
+  "match_conditions": [],
+  "diagnosis_steps": [
+    "检查工具调用名、缺失字段或参数类型错误和随后 stop。",
+    "核对原任务、当前群、当前会话、原始消息锚点；不要人工猜目标ID。"
+  ],
+  "historical_remediation": [
+    "仅遗漏/空 msg_id 且可信当前任务原消息唯一匹配时受限补齐。",
+    "reply_reference 对象只接受已知字段，群/任务/会话/显式ID均一致才转换；跨群、过期、冲突和额外形态拒绝。",
+    "保留 Persona、Replyer资格、语言、预算与发送去重。"
+  ],
+  "actions": [
+    {
+      "id": "inspect_chat_005",
+      "permission": "resource_owner_read_design_only",
+      "side_effect": "none",
+      "preconditions": [
+        "登录用户的机器人、群、任务归属核验",
+        "匹配实际观测证据，不能仅凭无回复症状"
+      ],
+      "requires_confirmation": false,
+      "implemented": false
+    }
+  ],
+  "stop_conditions": [
+    "目标或来源不可信",
+    "已发送/在途/发送结果不确定",
+    "配置暂停、权限变化或过期",
+    "不满足对应修复前置条件"
+  ],
+  "verification": [
+    "合法字符串和合法目标保持原行为。",
+    "跨群/过期/显式冲突仍拒绝，工具成功后还要有发送回执。"
+  ],
+  "privacy": {
+    "raw_response_stored": false,
+    "metadata_fields": [
+      "stage",
+      "timestamps",
+      "error_class",
+      "code_version"
+    ],
+    "cleanup": "跟随任务既有取消、删除与保留规则，不新增正文留存"
+  },
+  "sources": [
+    "docs/progress/2026-11-01.md",
+    "docs/progress/2026-11-03.md"
+  ],
+  "release": {
+    "historical_refs": [
+      "integration/maibot/reply-target：已记录的目标与参考参数容错"
+    ],
+    "current_runtime_verified": false
+  },
+  "rollback": "文档更新无需运行端回滚；实际恢复须按对应已发布组件的基线/备份和生产流程，不回滚实时账本或用户设置"
+}

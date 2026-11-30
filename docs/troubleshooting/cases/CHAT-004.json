@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "id": "CHAT-004",
+  "title": "Replyer 超时与调用次数限制不配套",
+  "component": "model.task-budgets",
+  "status": "deployed",
+  "updated_at": "2026-11-30",
+  "evidence_status": "historically_verified",
+  "current_runtime_verified": false,
+  "incident_dates": [
+    "2026-11-03"
+  ],
+  "symptoms": [
+    "群内点名后未见回复"
+  ],
+  "diagnostic_codes": [],
+  "diagnostic_code_status": "not_added_to_runtime_by_this_documentation",
+  "evidence": {
+    "confirmed": [
+      "一条点名配方请求首次 Replyer 调用60秒超时。",
+      "随后 Planner 再尝试回复，但旧每任务3次、Replyer1次限制阻止再次生成，未形成微信发送。"
+    ],
+    "unknown": [
+      "这不是已证明的设备校时问题，也不能仅凭慢就断定模型不可达。",
+      "后台当前配置可能已被用户修改，历史默认值不能替代现值。"
+    ]
+  },
+  "match_conditions": [],
+  "diagnosis_steps": [
+    "按排队、Planner、Replyer、发送分别核对耗时和已用调用次数。",
+    "同时检查阶段超时、提供商超时、全任务绝对截止与发送预留，而不是只调一项。"
+  ],
+  "historical_remediation": [
+    "已增加每群 Replyer 超时配置；历史授权调整为每任务5次、Replyer2次。",
+    "全部调用共享原截止并为提交预留5秒；不因重试重置有效期。"
+  ],
+  "actions": [
+    {
+      "id": "inspect_chat_004",
+      "permission": "resource_owner_read_design_only",
+      "side_effect": "none",
+      "preconditions": [
+        "登录用户的机器人、群、任务归属核验",
+        "匹配实际观测证据，不能仅凭无回复症状"
+      ],
+      "requires_confirmation": false,
+      "implemented": false
+    }
+  ],
+  "stop_conditions": [
+    "目标或来源不可信",
+    "已发送/在途/发送结果不确定",
+    "配置暂停、权限变化或过期",
+    "不满足对应修复前置条件"
+  ],
+  "verification": [
+    "期限内且有剩余次数时允许一次 Replyer 重试。",
+    "两次单次上限不代表总期限允许完整运行两次。"
+  ],
+  "privacy": {
+    "raw_response_stored": false,
+    "metadata_fields": [
+      "stage",
+      "timestamps",
+      "error_class",
+      "code_version"
+    ],
+    "cleanup": "跟随任务既有取消、删除与保留规则，不新增正文留存"
+  },
+  "sources": [
+    "docs/progress/2026-11-03.md"
+  ],
+  "release": {
+    "historical_refs": [
+      "2026-11-03：Replyer超时和每任务5次/Replyer2次调整记录"
+    ],
+    "current_runtime_verified": false
+  },
+  "rollback": "文档更新无需运行端回滚；实际恢复须按对应已发布组件的基线/备份和生产流程，不回滚实时账本或用户设置"
+}
