@@ -1,0 +1,7 @@
+{
+  "limits/policy.py": "4f2ff0a4188cb090f8448358b9bf6de30db3fa537a9b99e1ba0feb779e17593f",
+  "limits/group_guard.py": "1fada59881516aba55f84b97b0c66f29732faa863393179b12372c9d3ca5e91d",
+  "bridge/app.py": "93c540fd699aa222dd2c8a6f264b0b8db7bd2db532cd50dfa3ecb883de1dacbd",
+  "patched/reasoning_engine.py": "773afa75ef17f045a4f78c7338f187ab2e478696bf71c9dba81fc790fd883991",
+  "patched/send_service.py": "736c44edcf4725eaceaa1249449921a92f9d079c48dd1151961f99a14d780466"
+}
