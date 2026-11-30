@@ -249,4 +249,14 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
   result={'job_id':'12345678-1234-1234-1234-123456789abc','start_notice_text':'开始制作总结，稍等','_epoch':'a'*32,'_source_seq':1,'_server_id':'123','_command':'/generate-summary'}
   with patch.object(s.gd,'check_remote_revision',return_value=True):await s.notify_started(self.bridge,self.chat,result)
   self.assertFalse(self.sent);self.assertEqual(quotes[0][1],'123')
+ async def test_temporarily_unavailable_start_authorization_does_not_consume_command(self):
+  at=time.time();acked=[]
+  self.bridge.agent.summary_command_page=lambda chat:('a'*32,[{'seq':2,'is_self':0,'msg_type':1,'sender_id':'member','server_id':'12','content':'/generate-summary today','source_at':at,'observed_at':at}])
+  self.bridge.agent.ack_summary_command=lambda *a:acked.append(a[-1]);self.bridge.agent.namespace=lambda epoch:1010000000000;self.bridge.agent.reply_member=lambda *a:'Alice'
+  self.bridge.agent.wait_delivery=lambda queued,timeout:self.make_receipt(queued.seq)
+  result={'state':'in_progress','job_id':'12345678-1234-1234-1234-123456789abc','notify_started':True,'start_notice_text':'开始制作总结，稍等'}
+  with patch.object(s.gd,'api',return_value=result),patch.object(s.gd,'check_remote_revision',return_value=False):await s.commands(self.bridge,self.chat,self.p)
+  self.assertFalse(acked);self.assertFalse(self.sent)
+  with patch.object(s.gd,'api',return_value={**result,'state':'already_processed'}),patch.object(s.gd,'check_remote_revision',return_value=True):await s.commands(self.bridge,self.chat,self.p)
+  self.assertEqual(acked,[2]);self.assertEqual(len(self.sent),1)
 if __name__=='__main__':unittest.main()

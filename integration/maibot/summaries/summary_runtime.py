@@ -173,11 +173,11 @@ async def notify_started(bridge,chat,result):
         or not bridge.control()['enabled'] or not bridge.control()['send_enabled']
         or not gd.available(profile,time.time()) or not gd.language_allowed(profile,text)
         or not await asyncio.to_thread(gd.check_remote_revision,profile)):
-        return
+        return False
     async with bridge.send_lock:
         # Reserve before any UI submission. Pending/unknown notices are never
         # blindly replayed, even if the command cursor or process restarts.
-        if not bridge.ledger.reserve(identifier):return
+        if not bridge.ledger.reserve(identifier):return True
         seq=None
         try:
             member=None
@@ -212,6 +212,7 @@ async def notify_started(bridge,chat,result):
         except Exception:
             bridge.ledger.finish(identifier,'uncertain',seq)
             bridge.health['summary_start_notice_error']='notice_uncertain'
+        return True
 
 
 async def commands(bridge,chat,profile):
@@ -245,8 +246,8 @@ async def commands(bridge,chat,profile):
             raise
         if (result.get('notify_started') is True and result.get('state') in ('in_progress','already_processed')
             and isinstance(result.get('job_id'),str) and re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',result['job_id'])):
-            await notify_started(bridge,chat,{**result,'_epoch':epoch,'_source_seq':seq,
-                '_server_id':str(row['server_id']),'_command':content})
+            if not await notify_started(bridge,chat,{**result,'_epoch':epoch,'_source_seq':seq,
+                '_server_id':str(row['server_id']),'_command':content}):return
         if result.get('state')=='already_sent':
             sender=getattr(bridge.agent,'send_native_quote',None)
             verifier=getattr(bridge.agent,'confirmed_native_quote',None)
