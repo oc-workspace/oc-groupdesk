@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "id": "CHAT-009",
+  "title": "微信窗口过窄导致切群失败或误报离线",
+  "component": "wechat.group-navigation",
+  "status": "deployed",
+  "updated_at": "2026-11-30",
+  "evidence_status": "historically_verified",
+  "current_runtime_verified": false,
+  "incident_dates": [
+    "2026-11-15",
+    "2026-11-19"
+  ],
+  "symptoms": [
+    "群内点名后未见回复"
+  ],
+  "diagnostic_codes": [],
+  "diagnostic_code_status": "not_added_to_runtime_by_this_documentation",
+  "evidence": {
+    "confirmed": [
+      "11/15 已登录的单页群聊视图隐藏搜索框，旧发送端用搜索框判登录而误报离线。",
+      "11/18 21:06 的点名已采集并生成回答，但窄窗口不暴露搜索栏，输入前切群失败。",
+      "11/19 实机443像素窗口自动放大至820后，两群往返核对通过；另一个群标题/编辑框校验仍失败，未记作通过。",
+      "历史恢复候选也曾因原生@找不到唯一精确成员而安全失败；这是另一发送目标问题，不等于窄窗口必然导致。"
+    ],
+    "unknown": [
+      "窗口已放大不保证任何群的标题、编辑框或原生@候选均可识别。",
+      "未找到唯一原生@成员不能用看起来相近的名字代替。"
+    ]
+  },
+  "match_conditions": [],
+  "diagnosis_steps": [
+    "先看主窗口宽度与已核实控件，而非以缺少搜索框直接判掉登录。",
+    "切群后验证群标题、编辑框及原生@唯一目标，再检查实际输入/提交发生在哪一步。"
+  ],
+  "historical_remediation": [
+    "已登录判定兼容编辑框与消息列表同时可见的聊天页。",
+    "会话切换前按可核实的主窗口调整布局，再读取辅助控件；仍保留目标群和成员验证。"
+  ],
+  "actions": [
+    {
+      "id": "inspect_chat_009",
+      "permission": "resource_owner_read_design_only",
+      "side_effect": "none",
+      "preconditions": [
+        "登录用户的机器人、群、任务归属核验",
+        "匹配实际观测证据，不能仅凭无回复症状"
+      ],
+      "requires_confirmation": false,
+      "implemented": false
+    }
+  ],
+  "stop_conditions": [
+    "目标或来源不可信",
+    "已发送/在途/发送结果不确定",
+    "配置暂停、权限变化或过期",
+    "不满足对应修复前置条件"
+  ],
+  "verification": [
+    "窄窗口自动放大后，目标群标题与编辑框都通过。",
+    "无唯一成员候选或目标不明继续安全失败，不盲发。"
+  ],
+  "privacy": {
+    "raw_response_stored": false,
+    "metadata_fields": [
+      "stage",
+      "timestamps",
+      "error_class",
+      "code_version"
+    ],
+    "cleanup": "跟随任务既有取消、删除与保留规则，不新增正文留存"
+  },
+  "sources": [
+    "docs/progress/2026-11-15.md",
+    "docs/progress/2026-11-19.md"
+  ],
+  "release": {
+    "historical_refs": [
+      "生产PR149：窄视图在线判定",
+      "生产PR159：切群前窗口放大"
+    ],
+    "current_runtime_verified": false
+  },
+  "rollback": "文档更新无需运行端回滚；实际恢复须按对应已发布组件的基线/备份和生产流程，不回滚实时账本或用户设置"
+}

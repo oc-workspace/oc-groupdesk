@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "id": "CHAT-001",
+  "title": "微信会话失效、需要重新登录",
+  "component": "wechat.session",
+  "status": "investigating",
+  "updated_at": "2026-11-30",
+  "evidence_status": "historically_verified",
+  "current_runtime_verified": false,
+  "incident_dates": [
+    "2026-11-15"
+  ],
+  "symptoms": [
+    "群内点名后未见回复"
+  ],
+  "diagnostic_codes": [],
+  "diagnostic_code_status": "not_added_to_runtime_by_this_documentation",
+  "evidence": {
+    "confirmed": [
+      "现场 SDK 返回 wechat_connected=false，桌面需要登录或手机确认。",
+      "迁移后旧巡检停用、该实例缺少有效重连扫描触发，导致登录恢复后也不能假定历史点名自动补扫。"
+    ],
+    "unknown": [
+      "不能仅凭多次掉线推断账号被封、他处登录或自动化被检测。",
+      "手机能发消息不等于 Linux 电脑端会话仍有效；网页端口打不开也不等于微信掉线。"
+    ]
+  },
+  "match_conditions": [],
+  "diagnosis_steps": [
+    "分别检查本地 SSH 转发、容器、SDK 及实际登录画面，记录观测时间。",
+    "区分退出登录、电脑锁定和发送端误报离线；登录确认需要账号本人操作。",
+    "恢复后先确认同步覆盖，再按该群当前重连补答开关、窗口和去重账本核对。"
+  ],
+  "historical_remediation": [
+    "已发布逐群重连补答、事故持久账本和短暂重连合并等缓解；不会保证微信永不掉线。",
+    "2026-11-15 记录仅 SSH 群开启恢复补答，不能把历史配置当今天所有群的配置。"
+  ],
+  "actions": [
+    {
+      "id": "inspect_chat_001",
+      "permission": "resource_owner_read_design_only",
+      "side_effect": "none",
+      "preconditions": [
+        "登录用户的机器人、群、任务归属核验",
+        "匹配实际观测证据，不能仅凭无回复症状"
+      ],
+      "requires_confirmation": false,
+      "implemented": false
+    }
+  ],
+  "stop_conditions": [
+    "目标或来源不可信",
+    "已发送/在途/发送结果不确定",
+    "配置暂停、权限变化或过期",
+    "不满足对应修复前置条件"
+  ],
+  "verification": [
+    "登录后 SDK 和 Reader 状态均更新。",
+    "只补可信未答来源；已发送/不确定记录不盲重放。"
+  ],
+  "privacy": {
+    "raw_response_stored": false,
+    "metadata_fields": [
+      "stage",
+      "timestamps",
+      "error_class",
+      "code_version"
+    ],
+    "cleanup": "跟随任务既有取消、删除与保留规则，不新增正文留存"
+  },
+  "sources": [
+    "docs/progress/2026-11-15.md"
+  ],
+  "release": {
+    "historical_refs": [
+      "生产PR146、148：逐群恢复及短暂重连处理"
+    ],
+    "current_runtime_verified": false
+  },
+  "rollback": "文档更新无需运行端回滚；实际恢复须按对应已发布组件的基线/备份和生产流程，不回滚实时账本或用户设置"
+}

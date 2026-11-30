@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "id": "CHAT-002",
+  "title": "微信已登录，但桌面锁定或输入安全锁阻止发送",
+  "component": "wechat.input-readiness",
+  "status": "deployed",
+  "updated_at": "2026-11-30",
+  "evidence_status": "historically_verified",
+  "current_runtime_verified": false,
+  "incident_dates": [
+    "2026-11-01",
+    "2026-11-16",
+    "2026-11-19"
+  ],
+  "symptoms": [
+    "群内点名后未见回复"
+  ],
+  "diagnostic_codes": [],
+  "diagnostic_code_status": "not_added_to_runtime_by_this_documentation",
+  "evidence": {
+    "confirmed": [
+      "曾出现 SDK 残留临时层安全锁，正文虽采集但未交给 MaiBot；也有手机解锁前发送无法继续。",
+      "11/16 发送专用模式更换 client 后仍残留 ui_input_blocked=true，迎新持续等待。",
+      "11/19 总结锁定期间首段延后，手机解锁后实际提交；控制面此前等待60秒即转待核实。"
+    ],
+    "unknown": [
+      "仅凭 ui_input_blocked 不能判断是真锁屏、未知弹窗还是旧状态残留。",
+      "发送超时不能直接认定未发出。"
+    ]
+  },
+  "match_conditions": [],
+  "diagnosis_steps": [
+    "核对登录状态、ui_input_blocked、队列及已核实的主窗口/弹层。",
+    "微信原生锁定需手机解锁；未知窗口和失焦状态不得盲点或清除。",
+    "恢复前先查本地队列和 Reader 回执，避免再次发送已提交消息。"
+  ],
+  "historical_remediation": [
+    "只允许新会话通过既有无弹层检查后清除旧输入阻塞。",
+    "SDK 临时层仅在可证明动作来源、同群同窗口等限定条件下恢复；未知弹层保持阻止。",
+    "总结保留分段及发送序号，恢复后先对账再继续，不靠无限加长超时。"
+  ],
+  "actions": [
+    {
+      "id": "inspect_chat_002",
+      "permission": "resource_owner_read_design_only",
+      "side_effect": "none",
+      "preconditions": [
+        "登录用户的机器人、群、任务归属核验",
+        "匹配实际观测证据，不能仅凭无回复症状"
+      ],
+      "requires_confirmation": false,
+      "implemented": false
+    }
+  ],
+  "stop_conditions": [
+    "目标或来源不可信",
+    "已发送/在途/发送结果不确定",
+    "配置暂停、权限变化或过期",
+    "不满足对应修复前置条件"
+  ],
+  "verification": [
+    "无输入阻塞且目标群可核对。",
+    "已确认分段跳过，不确定发送保留人工核实。"
+  ],
+  "privacy": {
+    "raw_response_stored": false,
+    "metadata_fields": [
+      "stage",
+      "timestamps",
+      "error_class",
+      "code_version"
+    ],
+    "cleanup": "跟随任务既有取消、删除与保留规则，不新增正文留存"
+  },
+  "sources": [
+    "docs/progress/2026-11-01.md",
+    "docs/progress/2026-11-16.md",
+    "docs/progress/2026-11-19.md"
+  ],
+  "release": {
+    "historical_refs": [
+      "生产PR153：输入锁状态恢复",
+      "2026-11-19：总结分段恢复记录"
+    ],
+    "current_runtime_verified": false
+  },
+  "rollback": "文档更新无需运行端回滚；实际恢复须按对应已发布组件的基线/备份和生产流程，不回滚实时账本或用户设置"
+}
