@@ -1,6 +1,6 @@
 # GroupDesk 项目总览与规划
 
-更新于2026-11-14（Asia/Singapore）。本页统一维护当前能力、模块入口及后续规划；每日过程和部署证据保留在progress/，不将历史进行中记录当作当前状态。
+更新于2026-11-30（Asia/Singapore）。本页统一维护当前能力、模块入口及后续规划；每日过程和部署证据保留在progress/，不将历史进行中记录当作当前状态。
 
 | 功能 | 当前说明 |
 |---|---|
@@ -16,6 +16,7 @@
 | 认真/玩笑讨论统计与按群接梗 | [讨论与接梗](conversation-insights.md) |
 | 连续回复、跟进、频率、补答、超时与致歉 | [回复控制](reply-controls.md) |
 | 消息合并、账号跨群发送间隔、排队与人工接管 | [消息机制优化方案](message-mechanism-optimization.md)，设计待实施 |
+| 常见故障、自助排障案例与机器记录 | [故障知识库](troubleshooting/README.md)，自助界面与执行器待实施 |
 | 群总结、预览、定时与单次预约、自适应批次 | [群聊总结](group-summaries.md) |
 | 知识库、文件处理与私聊成员核验 | [知识与权限](knowledge-and-access.md) |
 | 微信数据库读取、写入事件、加密与送达校验 | [Chatlog Reader](../integration/chatlog-reader/README.md) |

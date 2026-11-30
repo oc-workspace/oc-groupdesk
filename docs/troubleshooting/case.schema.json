@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GroupDesk troubleshooting case",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "id",
+    "title",
+    "component",
+    "status",
+    "symptoms",
+    "diagnostic_codes",
+    "evidence",
+    "match_conditions",
+    "actions",
+    "stop_conditions",
+    "verification",
+    "privacy",
+    "release"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z]+-[0-9]{3}$"
+    },
+    "status": {
+      "enum": [
+        "investigating",
+        "implemented_pending_release",
+        "deployed",
+        "retired"
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "confirmed",
+        "unknown"
+      ],
+      "properties": {
+        "confirmed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unknown": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "permission",
+          "side_effect",
+          "preconditions",
+          "requires_confirmation",
+          "implemented"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "side_effect": {
+            "enum": [
+              "none",
+              "model_tokens",
+              "external_send",
+              "configuration"
+            ]
+          },
+          "preconditions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "requires_confirmation": {
+            "type": "boolean"
+          },
+          "implemented": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "required": [
+        "raw_response_stored",
+        "metadata_fields",
+        "cleanup"
+      ],
+      "properties": {
+        "raw_response_stored": {
+          "const": false
+        },
+        "metadata_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cleanup": {
+          "type": "string"
+        }
+      }
+    },
+    "release": {
+      "type": "object"
+    }
+  }
+}

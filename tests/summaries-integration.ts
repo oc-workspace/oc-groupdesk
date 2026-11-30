@@ -263,10 +263,10 @@ test('all five versions use full writing rules and generate complete previews wi
   await req('/summaries/jobs/'+id+'/cancel','POST',{});
  }
 });
-test('invalid format fails preview and direct publishing without parts or paid retries',async()=>{
+test('invalid format allows one paid correction then fails preview and direct publishing without parts',async()=>{
  await new Promise<void>(r=>server.close(()=>r()));server=createServer(createApp());await new Promise<void>(r=>server.listen(0,'0.0.0.0',r));url='http://127.0.0.1:'+(server.address() as any).port;
  const g=await freshSummaryGroup();await save(g,{enabled:true,template:'news'});
- for(const publish of [false,true]){const id=await create(g,publish);await source(id,'ui_archive',g);let calls=0;await processSummary(async()=>{calls++;return {choices:[{message:{content:'一、整体评价\n只有简短概括，没有必需的话题和高光模块。'}}]};});const j=await job(id);assert.equal(j.status,'failed');assert.match(j.error,/格式不完整/);assert.equal(j.report,null);assert.equal(calls,1);assert.equal((await pool.query('SELECT 1 FROM summary_parts WHERE job_id=$1',[id])).rowCount,0);}
+ for(const publish of [false,true]){const id=await create(g,publish);await source(id,'ui_archive',g);let calls=0;await processSummary(async()=>{calls++;return {choices:[{message:{content:'一、整体评价\n只有简短概括，没有必需的话题和高光模块。'}}]};});const j=await job(id);assert.equal(j.status,'failed');assert.match(j.error,/格式不完整/);assert.equal(j.report,null);assert.equal(calls,2);assert.equal((await pool.query('SELECT 1 FROM summary_parts WHERE job_id=$1',[id])).rowCount,0);}
 });
 test('group command records its member, deduplicates the window, and returns a native quote anchor',async()=>{
  const g=await freshSummaryGroup(),at=new Date().toISOString();await save(g,{enabled:true});
@@ -398,4 +398,21 @@ test('offline summaries keep the report and resume only the outstanding part aft
  assert.equal((await req(path,'POST',{...remaining,action:'reserve'},true)).data.send,true);
  assert.equal((await req(path,'POST',{...remaining,action:'sent',proof:{...proof,seq:2101,server_id:'123456701'}},true)).status,200);
  assert.equal((await job(id)).status,'sent');
+});
+
+
+test('confirmation-only generation repairs once with the same input and does not expose model text in diagnostics',async()=>{
+ const g=await freshSummaryGroup(),id=await create(g);await source(id,'wechat_database',g);let calls=0,original='';
+ await processSummary(async(_credential,_model,rules,input)=>{calls++;if(calls===1){original=input;return {choices:[{message:{content:'已收到 synthetic-private-confirmation，请选择接下来要生成的总结。'}}]};}assert.equal(input,original);assert(rules.includes('【最终输出纠正】'));return {choices:[{message:{content:report}}]};});
+ const j=await job(id);assert.equal(calls,2);assert.equal(j.status,'preview');assert.equal(j.report,report);assert.deepEqual(j.progress.output_validation.attempts.map((e:any)=>e.code),['summary_confirmation','accepted']);assert(!JSON.stringify(j.progress).includes('synthetic-private-confirmation'));assert.equal((await pool.query('SELECT 1 FROM summary_parts WHERE job_id=$1',[id])).rowCount,0);
+});
+test('valid report after acknowledgement is accepted once and two confirmations never create delivery parts',async()=>{
+ const g=await freshSummaryGroup(),id=await create(g);await source(id,'wechat_database',g);let calls=0;
+ await processSummary(async()=>{calls++;return {choices:[{message:{content:'已收到记录，以下是总结：\n'+report}}]};});assert.equal(calls,1);assert.equal((await job(id)).report,report);assert.equal((await job(id)).progress.output_validation.attempts[0].removed_preamble,true);
+ const other=await freshSummaryGroup();await save(other,{enabled:true});const bad=await create(other,true);await source(bad,'wechat_database',other);calls=0;
+ await processSummary(async()=>{calls++;return {choices:[{message:{content:'请选择范围，我已收到合成记录，等待进一步指令。'}}]};});const j=await job(bad);assert.equal(calls,2);assert.equal(j.status,'failed');assert.match(j.error,/自动纠正一次后仍不合格/);assert.equal(j.source,null);assert.equal(j.progress.output_validation.attempts.length,2);assert.equal((await pool.query('SELECT 1 FROM summary_parts WHERE job_id=$1',[bad])).rowCount,0);
+});
+test('configuration changes between repair attempts block the second model call',async()=>{
+ const g=await freshSummaryGroup(),id=await create(g);await source(id,'wechat_database',g);let calls=0;
+ await processSummary(async()=>{calls++;await pool.query('UPDATE groups SET revision=revision+1 WHERE id=$1',[g.id]);return {choices:[{message:{content:'已收到记录，请选择总结模板再继续下一步。'}}]};});assert.equal(calls,1);assert.equal((await job(id)).status,'failed');assert.equal((await pool.query('SELECT 1 FROM summary_parts WHERE job_id=$1',[id])).rowCount,0);
 });

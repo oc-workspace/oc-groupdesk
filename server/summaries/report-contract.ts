@@ -24,6 +24,10 @@ function contentAfterLabel(block:string,label:string,allLabels:readonly string[]
  for(const other of allLabels){const n=fieldLine(other).exec(block.slice(start));if(n)end=Math.min(end,start+n.index);}
  return plain(block.slice(start,end)).replace(/^[:：]\s*/u,'').trim();
 }
+export function summaryReportStart(report:string,language:string){
+ const title=locale(language).heads[0],prefix=title.split(/[、.]/u)[0],name=title.slice(prefix.length+1).trim();
+ return report.search(new RegExp('^\\s*(?:#{1,6}\\s*)?(?:\\*\\*)?'+escape(prefix)+'[、．.]\\s*'+escape(name),'imu'));
+}
 export function normalizeSummaryReport(report:string){
  // A model-made fourth chapter must never duplicate the exact server rankings.
  const heading=/^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:四[、．.]|IV[.、．]\s)(?:\s|[^\n])/imu;
