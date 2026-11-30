@@ -3,7 +3,7 @@
   "id": "SUMMARY-001",
   "title": "总结返回确认语或前缀误判",
   "component": "summaries.output-validation",
-  "status": "implemented_pending_release",
+  "status": "deployed",
   "updated_at": "2026-11-30",
   "timezone": "Asia/Singapore",
   "symptoms": [
@@ -98,9 +98,9 @@
     "original_response_available": false
   },
   "release": {
-    "dev_pr": null,
-    "prod_pr": null,
-    "deployed_commit": null
+    "dev_pr": "https://github.com/oc-workspace/oc-groupdesk/pull/29",
+    "prod_pr": "https://github.com/oWinnieo/oc-groupdesk/pull/171",
+    "deployed_commit": "1930c732f9c3ab7d5651770b011ec864932a32a3"
   },
   "rollback": "按生产发布规范回退应用版本，不回滚实时账本或用户配置"
 }
