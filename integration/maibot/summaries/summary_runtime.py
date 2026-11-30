@@ -1,5 +1,5 @@
 """GroupDesk summary tasks over existing scoped connections; no Mac or Hermes dependency."""
-import asyncio,json,time,re,urllib.error
+import asyncio,json,time,re,urllib.error,unicodedata
 from datetime import datetime,timezone
 import groupdesk_runtime as gd
 
@@ -165,6 +165,55 @@ async def deliver(bridge,chat,job):
                 return
             bridge.health['verified_sends']+=1
 
+async def notify_started(bridge,chat,result):
+    identifier='summary-command-started-'+result['job_id']
+    text=result.get('start_notice_text')
+    profile=gd.profile(bridge.policy.cfg,str(chat.id))
+    if (not isinstance(text,str) or not 1<=len(text)<=120
+        or not bridge.control()['enabled'] or not bridge.control()['send_enabled']
+        or not gd.available(profile,time.time()) or not gd.language_allowed(profile,text)
+        or not await asyncio.to_thread(gd.check_remote_revision,profile)):
+        return
+    async with bridge.send_lock:
+        # Reserve before any UI submission. Pending/unknown notices are never
+        # blindly replayed, even if the command cursor or process restarts.
+        if not bridge.ledger.reserve(identifier):return
+        seq=None
+        try:
+            member=None
+            namespace=getattr(bridge.agent,'namespace',None)
+            lookup=getattr(bridge.agent,'reply_member',None)
+            if callable(namespace) and callable(lookup):
+                try:
+                    member=await asyncio.to_thread(lookup,chat.id,namespace(result['_epoch'])+result['_source_seq'])
+                except Exception:member=None
+            if (isinstance(member,str) and 0<len(member)<120
+                and not re.search(r'[\x00-\x1f\x7f]',member)
+                and unicodedata.normalize('NFKC',member).casefold().lstrip('@ ') not in {'all','everyone','所有人','全体成员','全体成員'}
+                and not member.startswith('昵称未同步-')):
+                queued=await asyncio.to_thread(bridge.agent.send_text,chat.id,text,
+                    mentions=(member,),client_id='groupdesk-'+identifier)
+            else:
+                sender=getattr(bridge.agent,'send_native_quote',None)
+                if not callable(sender):raise RuntimeError('Native command reply unavailable')
+                queued=await asyncio.to_thread(sender,chat.id,result['_server_id'],result['_command'],text,
+                    client_id='groupdesk-'+identifier)
+            seq=queued.seq
+            bridge.ledger.finish(identifier,'pending',seq)
+            receipt=await asyncio.to_thread(bridge.agent.wait_delivery,queued,timeout=15)
+            bridge.ledger.finish(identifier,receipt.delivery_status,seq)
+            if receipt.delivery_status!='sent':bridge.health['summary_start_notice_error']='notice_'+receipt.delivery_status
+            else:bridge.health.pop('summary_start_notice_error',None)
+        except TimeoutError:
+            if seq is None:
+                bridge.ledger.finish(identifier,'uncertain',None)
+                bridge.health['summary_start_notice_error']='notice_uncertain'
+            else:bridge.health['summary_start_notice_error']='notice_pending'
+        except Exception:
+            bridge.ledger.finish(identifier,'uncertain',seq)
+            bridge.health['summary_start_notice_error']='notice_uncertain'
+
+
 async def commands(bridge,chat,profile):
     page=getattr(bridge.agent,'summary_command_page',None)
     ack=getattr(bridge.agent,'ack_summary_command',None)
@@ -194,6 +243,10 @@ async def commands(bridge,chat,profile):
             if 400<=exc.code<500:
                 await asyncio.to_thread(ack,chat.id,epoch,seq);continue
             raise
+        if (result.get('notify_started') is True and result.get('state') in ('in_progress','already_processed')
+            and isinstance(result.get('job_id'),str) and re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',result['job_id'])):
+            await notify_started(bridge,chat,{**result,'_epoch':epoch,'_source_seq':seq,
+                '_server_id':str(row['server_id']),'_command':content})
         if result.get('state')=='already_sent':
             sender=getattr(bridge.agent,'send_native_quote',None)
             verifier=getattr(bridge.agent,'confirmed_native_quote',None)

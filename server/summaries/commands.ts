@@ -5,7 +5,7 @@ import {transaction,audit} from '../db.js';
 import {requireCondition} from '../security.js';
 import {resolveWindow} from '../../shared/summaries.js';
 import {summaryCommandMode,summaryCommandTexts,summaryWindowKind,focusedSummary} from '../../shared/summary-commands.js';
-import {enqueue,group,settings} from './core.js';
+import {enqueue,group,settings,language} from './core.js';
 
 const command=z.object({
  external_id:z.string().min(1).max(200),
@@ -38,15 +38,19 @@ export function registerSummaryCommands(app:express.Express){
       AND status IN ('waiting_source','reading','queued','generating','delivery_ready','delivering','sent','uncertain')
       ORDER BY CASE WHEN status='sent' THEN 0 WHEN status='uncertain' THEN 2 ELSE 1 END,created_at DESC LIMIT 1`,
       [g.id,bounds.start,kind,bounds.end,focus])).rows[0];
+   const created=!candidate;
    let j=candidate;
    if(!j){
     const id=await enqueue(db,g.id,{kind},true,randomUUID(),at);
     await db.query("UPDATE summary_jobs SET trigger_kind='group_command',trigger_mode=$2,trigger_actor_id=$3,trigger_actor_name=$4,trigger_source_epoch=$5,trigger_source_seq=$6,trigger_source_server_id=$7 WHERE id=$1",[id,mode,b.sender_id,b.sender_name,b.epoch,b.seq,b.server_id]);
     await audit('group_command','summary.command_queued',id,{group_id:g.id,sender_id:b.sender_id,mode,source_seq:b.seq},db);
-    j={id,status:'waiting_source',window_end:bounds.end};
+    j=(await db.query('SELECT * FROM summary_jobs WHERE id=$1',[id])).rows[0];
    }
-   if(source)return {state:'already_processed',job_id:j.id,window_end:j.window_end};
-   if(j.status!=='sent')return {state:j.status==='uncertain'?'uncertain':'in_progress',job_id:j.id,window_end:j.window_end};
+   const notify=(created||Boolean(source))&&['waiting_source','reading','queued','generating','delivery_ready','delivering'].includes(j.status);
+   const lang=j.config?.language||language(g,s.config);
+   const notice=notify?{notify_started:true,start_notice_text:lang==='en'?'Starting the summary, please wait.':lang==='ja'?'まとめの作成を始めます。少々お待ちください。':'开始制作总结，稍等'}:{notify_started:false};
+   if(source)return {state:'already_processed',job_id:j.id,window_end:j.window_end,...notice};
+   if(j.status!=='sent')return {state:j.status==='uncertain'?'uncertain':'in_progress',job_id:j.id,window_end:j.window_end,...notice};
    const part=(await db.query('SELECT body,wechat_server_id FROM summary_parts WHERE job_id=$1 AND ordinal=0',[j.id])).rows[0];
    if(!part?.wechat_server_id)return {state:'reference_unavailable',job_id:j.id,window_end:j.window_end};
    return {state:'already_sent',job_id:j.id,window_end:j.window_end,server_id:part.wechat_server_id,anchor_text:part.body};

@@ -274,11 +274,11 @@ test('group command records its member, deduplicates the window, and returns a n
  assert.equal((await req('/runtime/summaries/command','POST',command,true)).status,409);
  await save(g,{group_command_enabled:true});
  const first=await req('/runtime/summaries/command','POST',command,true);
- assert.equal(first.status,200,JSON.stringify(first.data));assert.equal(first.data.state,'in_progress');
+ assert.equal(first.status,200,JSON.stringify(first.data));assert.equal(first.data.state,'in_progress');assert.equal(first.data.notify_started,true);assert.equal(first.data.start_notice_text,'开始制作总结，稍等');
  const id=first.data.job_id,j=await job(id);
  assert.equal(j.trigger_kind,'group_command');assert.equal(j.trigger_actor_id,command.sender_id);assert.equal(j.trigger_mode,'previous_day');
- assert.equal((await req('/runtime/summaries/command','POST',command,true)).data.state,'already_processed');
- assert.equal((await req('/runtime/summaries/command','POST',{...command,seq:101,server_id:'900101'},true)).data.job_id,id);
+ const replay=(await req('/runtime/summaries/command','POST',command,true)).data;assert.equal(replay.state,'already_processed');assert.equal(replay.notify_started,true);
+ const reused=(await req('/runtime/summaries/command','POST',{...command,seq:101,server_id:'900101'},true)).data;assert.equal(reused.job_id,id);assert.equal(reused.notify_started,false);
  await source(id,'wechat_database',g);await processSummary(caller);
  const claimed=(await claim('delivery',g)).data.job;
  for(const part of claimed.parts){
@@ -288,7 +288,7 @@ test('group command records its member, deduplicates the window, and returns a n
   assert.equal((await req(path,'POST',{...body,action:'sent',proof:{epoch:'c'.repeat(32),seq:part.ordinal+1,server_id:String(900200+part.ordinal),confirmed_at:new Date().toISOString()}},true)).status,200);
  }
  const again=await req('/runtime/summaries/command','POST',{...command,seq:102,server_id:'900102'},true);
- assert.equal(again.data.state,'already_sent');assert.equal(again.data.server_id,'900200');assert.equal(again.data.anchor_text,claimed.parts[0].body);
+ assert.equal(again.data.state,'already_sent');assert.notEqual(again.data.notify_started,true);assert.equal(again.data.server_id,'900200');assert.equal(again.data.anchor_text,claimed.parts[0].body);
  const listed=(await req('/summaries')).data.jobs.find((row:any)=>row.id===id);
  assert.equal(listed.trigger_actor_name,'Synthetic member');assert.equal(listed.trigger_kind,'group_command');
 });
@@ -422,4 +422,13 @@ test('structural correction names missing fields and supplies explicit task opti
  const g=await freshSummaryGroup(),id=await create(g);await source(id,'wechat_database',g);let calls=0,inputSeen='';
  await processSummary(async(_c,_m,rules,input,options)=>{calls++;assert(options?.inputInstruction?.includes('现在执行群聊总结任务'));if(calls===1){inputSeen=input;return {choices:[{message:{content:'这是合成的无章节报告，正文内容正常但缺少模板要求的三个章节。'}}]};}assert.equal(input,inputSeen);assert(rules.includes('上轮具体校验缺项：缺少或顺序错误'));return {choices:[{message:{content:report}}]};});
  const j=await job(id);assert.equal(j.status,'preview',j.error);assert.equal(calls,2);assert.match(j.progress.output_validation.attempts[0].detail,/缺少或顺序错误/);
+});
+
+
+test('new command start notices follow summary language and finished replay never announces new work',async()=>{
+ for(const [language,text] of [['zh-CN','开始制作总结，稍等'],['en','Starting the summary, please wait.'],['ja','まとめの作成を始めます。少々お待ちください。']]){
+  const g=await freshSummaryGroup();await save(g,{enabled:true,group_command_enabled:true,language});const command={external_id:g.external_id,epoch:'e'.repeat(32),seq:1,server_id:'990001',sender_id:'wxid_synthetic',sender_name:'Synthetic member',source_at:new Date().toISOString(),text:'/generate-summary today'};
+  const first=await req('/runtime/summaries/command','POST',command,true);assert.equal(first.status,200,JSON.stringify(first.data));assert.equal(first.data.notify_started,true);assert.equal(first.data.start_notice_text,text);
+  await req('/summaries/jobs/'+first.data.job_id+'/cancel','POST',{});const again=await req('/runtime/summaries/command','POST',command,true);assert.equal(again.data.state,'already_processed');assert.equal(again.data.notify_started,false);
+ }
 });
