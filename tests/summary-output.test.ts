@@ -33,3 +33,10 @@ test('structural repair is allowed once and a valid first output needs no extra 
 test('transport, untrusted timestamps, cancellation and failed diagnostic writes never trigger extra calls',async()=>{
  for(const where of ['transport','validation','record']){let calls=0;const failure=new HttpError(502,'synthetic failure');await assert.rejects(resolveSummaryOutput(async()=>{calls++;if(where==='transport')throw failure;return report;},'news','zh-CN',async()=>{if(where==='record')throw failure;},()=>{if(where==='validation')throw failure;}),e=>e===failure);assert.equal(calls,1);}
 });
+
+
+test('specific safe validation detail reaches diagnostics, retry feedback and the final error',async()=>{
+ const events:SummaryOutputDiagnostic[]=[];let calls=0;
+ await assert.rejects(resolveSummaryOutput(async(attempt,feedback)=>{calls++;if(attempt===2)assert.match(feedback||'',/缺少或顺序错误/);return '这是合成的无章节正文，其中私有占位词 synthetic-private-body 不应写入诊断。';},'news','zh-CN',async e=>{events.push(e);},()=>{}),/缺少或顺序错误/);
+ assert.equal(calls,2);assert(events.every(e=>e.detail?.includes('缺少或顺序错误')));assert(!JSON.stringify(events).includes('synthetic-private-body'));
+});

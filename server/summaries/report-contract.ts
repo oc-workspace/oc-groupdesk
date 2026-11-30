@@ -68,3 +68,9 @@ export function validateSummaryReport(report:string,slug:string,language:string,
  }
  return body;
 }
+
+export function summaryTaskInstruction(slug:string,language:string){
+ const l=locale(language);
+ const skeleton=known(slug)?'\n以下是格式骨架，必须依据材料填入非空内容，不要给字段标签再加数字编号或换成别名；若无重点话题，第二章使用规定的无话题说明，省略空话题字段。\n'+l.heads[0]+'\n\n'+l.heads[1]+'\n'+[l.title,...l.fields].map(label=>label+'：').join('\n')+'\n'+l.heads[2]+'\n'+(rich(slug)?[l.highlight,l.closing].map(label=>label+'：').join('\n'):''):'';
+ return '现在执行群聊总结任务。下方JSON已经是本次完整材料，不需要用户继续提供记录。输出语言：'+language+'。遵守系统的完整模板、事实与隐私规则，只输出报告正文，不讨论JSON或询问下一步。'+reportContractPrompt(slug,language)+skeleton+'\n正文不要重复程序生成的群名、任务范围或排行页头。话题时间段只能引用材料明确给出的原始时间，不擅自凑整点或半点，也不把任务窗口端点当作话题发生时刻。不需要精确时分时可写“本时段，按记录先后”（按指定语言表达）；只有原始时间确实缺失时才说未知。';
+}
