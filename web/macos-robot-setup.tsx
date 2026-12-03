@@ -18,16 +18,16 @@ export function MacRobotSetup({botId,api,onUpdate,notify,onAvailable}:{botId:str
  return <section className="onboarding-model-guide mac-native-setup" aria-label="本机机器人自动安装">
  <strong>这台 Mac 可以自动准备机器人</strong>{data.live?.wechat?.version&&data.live.wechat.version!=='unknown'&&<p className="hint">本机微信：{data.live.wechat.version}（构建{data.live.wechat.build}）。授权后会验证实际读取兼容性，组件准备好不代表已读通。</p>}
  <p>MaiBot、读取器和收发桥接已包含在App里，不用再找运行包或输入命令。不会覆盖现有微信，也不会自动向群里发消息。</p>
- <ol><li><b>准备组件：</b>点击下方按钮，程序自动建立本机器人的独立配置；这台Mac会弹出本人确认窗口。</li><li><b>本人登录与授权：</b>在微信完成扫码，再到接入流程第2步确认账号和读取授权；根据系统提示开放辅助功能及屏幕录制权限。</li><li><b>选择群并检查连接：</b>读取群列表后勾选群、完成连接，最后设置Key/模型并启用。</li></ol>
+ <ol><li><b>准备组件：</b>点击下方按钮，程序自动建立本机器人的独立配置；这台Mac会弹出本人确认窗口。</li><li><b>本人登录与授权：</b>在微信完成扫码，再到接入任务确认账号并授权聊天读取；根据系统提示开放辅助功能及屏幕录制权限。</li><li><b>选择群并检查连接：</b>读取群列表后勾选群、完成连接，最后设置Key/模型并启用。</li></ol>
  <div className="bot-setup-actions">
  <LoadingButton className="button primary" loading={busy==='prepare'||data.job?.status==='working'&&data.job.action==='prepare'} disabled={working||data.prepared} onClick={()=>{setAccepted(false);setConfirm('prepare');}}>{data.prepared?'组件已准备，保留现有配置':'自动准备本机机器人'}</LoadingButton>
  <button className="button" disabled={working||!data.prepared} onClick={()=>void act('login')}>打开微信登录</button>
  <button className="button" disabled={working||!data.prepared} onClick={()=>void act('permissions')}>打开系统授权设置</button>
  <button className="button" onClick={()=>void load().then(()=>onUpdate()).catch(e=>setError(e.message))}>刷新本机状态</button>
  </div>
- {data.prepared&&<><p>组件已准备不代表微信已连接。完成本人登录及第2步读取授权后，再点下面的检查。</p>
+ {data.prepared&&<><p>组件已准备不代表微信已连接。完成本人登录及接入任务中的读取授权后，再点下面的检查。</p>
  <LoadingButton className="button primary small" loading={working&&['probe','capture'].includes(data.job?.action)} disabled={working||!data.reading_authorized} onClick={()=>void act('probe',account?{account}:{})}>检查读取并列出微信群</LoadingButton>
- {!data.reading_authorized&&<p className="hint">请先完成接入流程第2步的账号确认和聊天读取授权；这之前不会扫描聊天数据库或取钥。</p>}</>}
+ {!data.reading_authorized&&<p className="hint">请先完成接入任务中的账号确认和聊天读取授权；这之前不会扫描聊天数据库或取钥。</p>}</>}
  {result?.status==='select_account'&&<label>检测到多个微信资料，请选择本机器人当前登录的账号<select value={account} onChange={e=>setAccount(e.target.value)}><option value="">请选择账号</option>{result.accounts.map((a:any)=><option key={a.id} value={a.id}>{a.label}</option>)}</select></label>}
  {result?.status==='needs_key_capture'&&<div className="deployment-notice"><p>这个微信版本需要在登录时完成一次读取准备。请先保存其他微信操作，再退出本机微信；接下来可能需要重新扫码或手机确认。程序不会替你关闭系统保护或改动原微信。</p><button className="button" disabled={working} onClick={()=>{setAccepted(false);setConfirm('capture');}}>继续准备读取（可能需要重新登录）</button></div>}
  {!!data.groups?.length&&<fieldset disabled={working}><legend>选择要接入的群（最多10个）</legend>{data.groups.map((g:any)=><label className="inline-check" key={g.native_id}><input type="checkbox" checked={selected.includes(g.native_id)} onChange={e=>setSelected(e.target.checked?[...selected,g.native_id]:selected.filter(x=>x!==g.native_id))}/>{g.name}</label>)}<button className="button primary small" disabled={working||!selected.length||selected.length>10} onClick={()=>void act('connect',{native_ids:selected})}>保存所选群的连接配置</button></fieldset>}

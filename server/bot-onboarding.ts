@@ -43,15 +43,16 @@ export async function onboardingReport(id:string,userId:string,admin:boolean){
  const canActivate=b.state==='paused'&&prepared&&ownerConfirmed&&authorized&&models&&readyForActivation(b);
  const flags=[true,prepared,ownerConfirmed,authorized,runtime,models,!!f.completed_at||b.state==='active',groups>0];
  const names=['保存微信资料',prepared&&!isSelfDeployment(f)?'运行环境（既有记录）':'在自己的电脑或服务器上准备环境','登录并确认微信账号','授权聊天读取','检查微信与机器人连接','配置 Key 与文字模型','启用机器人','查看微信群与继续接入'];
+ const nativeMac=process.platform==='darwin'&&!!process.env.GROUPDESK_MAC_NATIVE_BUNDLE&&isSelfDeployment(f)&&f.device_kind==='computer';
  const details=[
   '已保存 '+b.name+' · '+b.wechat_id,
-  prepared?'运行环境记录已保留；真实在线情况在第5步单独核对。':isSelfDeployment(f)?(f.device_kind==='server'?'自选服务器接入方式已保存。使用有目标服务器 SSH 操作权限的 AI，先核对目标服务器，再检查系统与微信版本，暂不安装。':'自己电脑接入方式已保存。打开有本机操作权限的 AI，先检查系统与微信版本，暂不安装。'):'现仅开放部署到自己的电脑或自己选择的服务器。原微信资料和任务已保存；请在下方确认自部署方式后继续，不再等待站点准备新托管环境。',
-  ownerConfirmed?'账号所有人已确认登录账号；系统连接情况仍需第5步核验。':prepared?'打开管理员提供的专属登录入口，用此微信扫码并完成手机确认。':'环境准备好后，这里会提供登录指引。',
+  prepared?'运行环境记录已保留；真实在线情况在第5步单独核对。':nativeMac?'使用下方本机自动安装区准备组件，无需寻找运行包或输入命令。':isSelfDeployment(f)?(f.device_kind==='server'?'自选服务器接入方式已保存。使用有目标服务器 SSH 操作权限的 AI，先核对目标服务器，再检查系统与微信版本，暂不安装。':'自己电脑接入方式已保存。打开有本机操作权限的 AI，先检查系统与微信版本，暂不安装。'):'现仅开放部署到自己的电脑或自己选择的服务器。原微信资料和任务已保存；请在下方确认自部署方式后继续，不再等待站点准备新托管环境。',
+  ownerConfirmed?'账号所有人已确认登录账号；系统连接情况仍需第5步核验。':prepared?(nativeMac?'点击下方“打开微信登录”，本人扫码并完成手机确认后，再确认微信号。':'打开管理员提供的专属登录入口，用此微信扫码并完成手机确认。'):'环境准备好后，这里会提供登录指引。',
   authorized?'已记录当前所有人的账号专属读取授权；不代表读取器已经连接。':'允许本账号的数据库读取、必要的受控启动取钥及加密保存，供此机器人的互动和总结使用。',
-  runtime?'微信、读取器和MaiBot的当前版本上报正常。':'请由所选设备的安装助手或原环境维护者完成首次群绑定、读取器与运行端配置，再核对真实上报；当前部署工具要求至少绑定一个群。过期或未连接不会标记通过。',
+  runtime?'微信、读取器和MaiBot的当前版本上报正常。':nativeMac?'在下方自动安装区检查读取、选择微信群并保存，再启动组件。以真实连接结果为准，未连通不会标记通过。':'请由所选设备的安装助手或原环境维护者完成首次群绑定、读取器与运行端配置，再核对真实上报；当前部署工具要求至少绑定一个群。过期或未连接不会标记通过。',
   models?'默认文字路由所需的模型已配置且 Key 权限校验通过；未消耗 token 试调用。':'请配置自己的 Key 或申请公用 Key 授权，再设置默认文字模型；可稍后在群内单独覆盖。',
   b.state==='active'?'机器人已启用。':f.completed_at?'首次接入已完成；当前状态以机器人卡片为准。':'每个用户当前最多启用一个；切换只暂停同一用户的原机器人，等待停止确认后再启用。',
-  groups?'已有绑定的微信群。':'首次群绑定由所选设备的安装助手或原环境维护者按现有部署流程配合完成；运行端连接后，可在这里管理已有群或继续接入更多群。'];
+  groups?'已有绑定的微信群。':nativeMac?'在下方自动安装区读取群列表并勾选保存；群默认停用，之后到群管理选择话题、人设和模型。':'首次群绑定由所选设备的安装助手或原环境维护者按现有部署流程配合完成；运行端连接后，可在这里管理已有群或继续接入更多群。'];
  const first=flags.slice(0,7).findIndex(v=>!v);
  return {installation:await installationSummary(id),bot_id:id,name:b.name,wechat_id:b.wechat_id,state:b.state,bot_revision:b.revision,revision:f.revision,created_at:f.created_at,completed_at:f.completed_at,
   deployment_mode:f.deployment_mode||'hosted',deployment_mode_confirmed:!!f.deployment_mode,device_kind:f.device_kind,device_os:f.device_os,installation_model:f.installation_model,installation_plan:f.installation_plan,installation_plan_at:f.installation_plan_at,device_paired:!!(await controlPool.query('SELECT 1 FROM managed_bot_device_pairings WHERE bot_id=$1 AND consumed_at IS NOT NULL AND instance_id=$2',[id,b.runtime_instance_id])).rowCount,can_change_deployment:b.state==='paused'&&!prepared&&!ownerConfirmed&&!authorized&&!b.runtime_instance_id&&!b.account_fingerprint,
