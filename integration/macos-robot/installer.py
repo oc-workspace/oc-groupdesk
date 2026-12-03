@@ -83,6 +83,8 @@ def prepare(root,payload):
     existing=root/'native.json'
     native=read(existing) if existing.exists() else {'bot_id':payload['bot_id'],'ports':{k:free_port() for k in ['ws','http','reader']},'groups':[],'account':None}
     cfg['telemetry']['enable']=False;cfg['webui']['enabled']=False
+    cfg['plugin_runtime']['enabled']=False;cfg['plugin_runtime']['render']['enabled']=False
+    cfg['mcp']['enable']=False
     cfg['http']['host']=['127.0.0.1'];cfg['http']['port']=native['ports']['http']
     cfg['maim_message']['ws_server_host']='127.0.0.1';cfg['maim_message']['ws_server_port']=native['ports']['ws']
     cfg['maim_message']['enable_api_server']=False
