@@ -66,7 +66,7 @@ try:
  backup=lab/"synthetic-roundtrip.gpg";run("backup",root,n,backup);verification=json.loads(Path(str(backup)+".verification.json").read_text());assert verification["decryption_verified"] and verification["manifest_verified"];checks["bundled_gpg_full_site_backup_verified"]=True
  restored=lab/"restored";n2=port();targets.append(restored);run("init",restored,n2);run("restore",restored,n2,backup)
  validation=json.loads((restored/"restore-validation.json").read_text());assert validation["status"]=="passed" and validation["restored_databases"]==2 and validation["matching_tables"]>=127
- ck,cs=login(n2);groups,_=request(n2,"/api/groups",cookie=ck,csrf=cs,bot=bot);assert "Synthetic offline group" in groups.decode();assert (restored/"data/files/material.txt").read_text()=="synthetic original";checks["offline_gpg_restore_two_databases_group_and_material"]=True;report["restore_validation"]=validation
+ ck,cs=login(n2);groups,_=request(n2,"/api/overview",cookie=ck,csrf=cs,bot=bot);assert "Synthetic offline group" in groups.decode();assert (restored/"data/files/material.txt").read_text()=="synthetic original";checks["offline_gpg_restore_two_databases_group_and_material"]=True;report["restore_validation"]=validation
  if a.scope=="full":
   journal=json.loads((root/"installation.json").read_text());journal["installed_version"]="0.1.0-standalone-20261203-r3";s.m.json_write(root/"installation.json",journal);upgrade=run("perform",root,n)
   assert upgrade["backup"] and before_config==s.hashes(root,["config/app.env","config/runtime.env"]);checks["native_encrypted_upgrade_keeps_credentials"]=True
