@@ -5,6 +5,7 @@ No Docker required. Runs an isolated PostgreSQL 16 cluster and Node >=22.13 runt
 bound to 127.0.0.1 with strict file permissions and zero shared production state.
 """
 import argparse
+import contextlib
 import datetime
 import getpass
 import hashlib
@@ -109,24 +110,58 @@ def verify(root):
         fail("Backup file manifest differs")
 
 
+def gpg_tools():
+    folder = BUNDLE / "runtime/gnupg/bin"
+    if all((folder / name).is_file() for name in ("gpg", "gpg-agent", "gpgconf")):
+        return tuple(folder / name for name in ("gpg", "gpg-agent", "gpgconf"))
+    manifest_path = BUNDLE / "RUNTIME-MANIFEST.json"
+    if manifest_path.exists() and json.loads(manifest_path.read_text()).get("offline_self_contained"):
+        fail("安装包的加密组件不完整，请重新复制完整App；不会自动下载或改用其他程序。")
+    paths = tuple(shutil.which(name) for name in ("gpg", "gpg-agent", "gpgconf"))
+    if not all(paths):
+        fail("此源码环境缺少加密工具。普通用户请使用内置完整组件的Mac安装包。")
+    return tuple(Path(p) for p in paths)
+
+
+@contextlib.contextmanager
 def gpg(args, key):
-    if not shutil.which("gpg"):
-        fail("Install GnuPG first (for example: brew install gnupg), then retry")
+    executable, agent_binary, conf = gpg_tools()
+    secret = None
     if key:
-        p = Path(key).resolve()
-        if not p.is_file() or p.stat().st_mode & 0o077:
+        original = Path(key)
+        secret = original.resolve()
+        if original.is_symlink() or not secret.is_file() or secret.stat().st_uid != os.getuid() or secret.stat().st_mode & 0o077:
             fail("Passphrase file must be private (chmod 600)")
-        return [
-            "gpg",
-            "--batch",
-            "--pinentry-mode",
-            "loopback",
-            "--no-symkey-cache",
-            "--passphrase-file",
-            str(p),
-            *args,
-        ]
-    return ["gpg", *args]
+    temp_parent = "/private/tmp" if sys.platform == "darwin" else None
+    with tempfile.TemporaryDirectory(prefix="gd-gpg-", dir=temp_parent) as tmp:
+        home = Path(tmp)
+        env = os.environ.copy()
+        env["GNUPGHOME"] = str(home)
+        socket_path = subprocess.check_output(
+            [str(conf), "--homedir", str(home), "--list-dirs", "agent-socket"],
+            env=env, text=True, stderr=subprocess.DEVNULL).strip()
+        agent = subprocess.Popen(
+            [str(agent_binary), "--no-options", "--homedir", str(home), "--allow-loopback-pinentry", "--daemon", "--no-detach"],
+            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 10
+            while not Path(socket_path).exists():
+                if agent.poll() is not None or time.monotonic() > deadline:
+                    fail("加密工具未能启动，资料保持不变。请保留日志后重试。")
+                time.sleep(0.05)
+            command = [str(executable), "--no-options", "--homedir", str(home),
+                       "--no-autostart", "--pinentry-mode", "loopback", "--no-symkey-cache"]
+            if secret:
+                command.extend(["--batch", "--passphrase-file", str(secret)])
+            yield [*command, *args]
+        finally:
+            if agent.poll() is None:
+                agent.terminate()
+                try:
+                    agent.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    agent.kill()
+                    agent.wait(timeout=5)
 
 
 def parse_node_version(text):
@@ -740,7 +775,7 @@ def backup(a):
     dest = Path(a.output).resolve()
     if dest.exists():
         fail("Backup destination already exists")
-    gpg([], a.passphrase_file)
+    gpg_tools()
     running = []
     for svc in ["interaction-worker", "worker", "app"]:
         if i.service_pid(svc):
@@ -835,9 +870,11 @@ def backup(a):
         plain = Path(temp) / "backup.tar"
         with tarfile.open(plain, "w") as tar:
             tar.add(root, arcname="backup")
-        run(gpg(["--symmetric", "--cipher-algo", "AES256", "--output", str(dest), str(plain)], a.passphrase_file))
+        with gpg(["--symmetric", "--cipher-algo", "AES256", "--output", str(dest), str(plain)], a.passphrase_file) as command:
+            run(command)
         check = Path(temp) / "check.tar"
-        run(gpg(["--output", str(check), "--decrypt", str(dest)], a.passphrase_file), stdout=subprocess.DEVNULL)
+        with gpg(["--output", str(check), "--decrypt", str(dest)], a.passphrase_file) as command:
+            run(command, stdout=subprocess.DEVNULL)
         checked = Path(temp) / "checked"
         checked.mkdir()
         with tarfile.open(check) as tar:
@@ -867,7 +904,8 @@ def restore(a):
         source = Path(a.source).resolve()
         if source.is_file():
             decrypted = temp / "input.tar"
-            run(gpg(["--output", str(decrypted), "--decrypt", str(source)], a.passphrase_file), stdout=subprocess.DEVNULL)
+            with gpg(["--output", str(decrypted), "--decrypt", str(source)], a.passphrase_file) as command:
+                run(command, stdout=subprocess.DEVNULL)
             unpack = temp / "unpacked"
             unpack.mkdir()
             with tarfile.open(decrypted) as tar:
@@ -1004,7 +1042,8 @@ def launchd_install(a):
     i = Instance(a.target, a.node_bin, a.postgres_bin)
     plist_path = launchd_plist_path(i.meta["project"])
     plist_path.parent.mkdir(parents=True, exist_ok=True)
-    args = [sys.executable, str(Path(__file__).resolve()), "up", "--target", str(i.root)]
+    portable_python = BUNDLE / "runtime/python/bin/python3"
+    args = ([str(portable_python), "-I", "-B"] if portable_python.is_file() else [sys.executable]) + [str(Path(__file__).resolve()), "up", "--target", str(i.root)]
     if a.workers:
         if i.meta["isolated"]:
             fail("Workers cannot be enabled in an isolated instance")

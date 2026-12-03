@@ -383,9 +383,8 @@ return item 1 of answer
 end run""", [title, prompt, *labels])
 
 def backup_gui(target):
-    if not shutil.which("gpg"):
-        dialog("暂时不能生成加密备份", "这台电脑还没有加密备份工具。资料尚未删除。\n\n请先返回并保留资料；可把安装包内的“安装与使用说明”交给你电脑上的 AI 助手，补齐 GnuPG 后再来备份。", ("返回",))
-        return
+    m = management()
+    m.gpg_tools()
     dest = osa("""on run
 set p to choose file name with prompt "把备份另存到哪里？请选资料目录以外的位置。" default name "GroupDesk-备份.gpg"
 return POSIX path of p

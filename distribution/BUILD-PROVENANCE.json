@@ -3,7 +3,7 @@
   "production_commit": "83fee0e83ca839680c7d9d2e381e8354469518f2",
   "production_pr": 176,
   "pr_merged": true,
-  "source_base_commit": "32077f490321f76416481ec97d5cf2a5f2095424",
+  "source_base_commit": "39732da231362cc66e35a3423555964423097ef9",
   "package_refresh_date": "2026-12-03",
   "native_packaging_overlay": true,
   "repair_sha256": {
@@ -12,7 +12,8 @@
   },
   "native_features": [
     "scoped macOS uninstall and cleanup",
-    "atomic resumable setup and native encrypted upgrade recovery"
+    "atomic resumable setup and native encrypted upgrade recovery",
+    "self-contained offline Python and GnuPG runtime; DMG-only delivery"
   ],
   "included_prior_production_commit": "39454151f08d7c94b6feadcbec9a3517aa0c4b93"
 }

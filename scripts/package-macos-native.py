@@ -355,22 +355,6 @@ CLEANUP="$BUNDLE_DIR/distribution/macos-cleanup.py"
 SETUP="$BUNDLE_DIR/distribution/macos-setup.py"
 TARGET="$HOME/Library/Application Support/GroupDesk/default"
 
-find_python3() {
-  for cand in \
-    "$(command -v python3 2>/dev/null || true)" \
-    /opt/homebrew/bin/python3 \
-    /usr/local/bin/python3 \
-    /Library/Frameworks/Python.framework/Versions/Current/bin/python3 \
-    /usr/bin/python3; do
-    if [[ -n "$cand" && -x "$cand" ]]; then
-      if "$cand" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
-        echo "$cand"
-        return 0
-      fi
-    fi
-  done
-  return 1
-}
 
 run_in_terminal() {
   osascript - "$1" <<'APPLESCRIPT'
@@ -391,11 +375,14 @@ end run
 APPLESCRIPT
 }
 
-PY="$(find_python3 || true)"
-if [[ -z "$PY" ]]; then
-  show_alert "需要 Python 3.10+" "未在本机找到 Python 3.10 或更高版本。请先安装 Python 3（例如 brew install python）后再启动 GroupDesk。"
+PY="$BUNDLE_DIR/runtime/python/bin/python3"
+if [[ ! -x "$PY" ]]; then
+  show_alert "App文件不完整" "请重新复制完整的GroupDesk App。此版本自带运行组件，不需要另外安装Python或Homebrew。"
   exit 1
 fi
+export PATH="$BUNDLE_DIR/runtime/python/bin:$BUNDLE_DIR/runtime/node/bin:$BUNDLE_DIR/runtime/gnupg/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=""
+export SSL_CERT_FILE="$BUNDLE_DIR/runtime/python/ssl/cert.pem"
 
 
 CHOICE="$(osascript - <<'APPLESCRIPT' 2>/dev/null || true
@@ -406,11 +393,11 @@ APPLESCRIPT
 )"
 case "$CHOICE" in
   "卸载与清理")
-    exec "$PY" "$CLEANUP" gui --target "$TARGET" --app "$APP_DIR/.."
+    exec "$PY" -I -B "$CLEANUP" gui --target "$TARGET" --app "$APP_DIR/.."
     ;;
   "停止 GroupDesk")
     if [[ -f "$TARGET/instance.json" ]]; then
-      "$PY" "$MANAGE" down --target "$TARGET"
+      "$PY" -I -B "$MANAGE" down --target "$TARGET"
     fi
     osascript -e 'display dialog "GroupDesk 已停止。资料仍保留；需要时可再次打开 App。" with title "GroupDesk" buttons {"关闭"}'
     exit 0
@@ -428,7 +415,7 @@ case "$CHOICE" in
   *) exit 0 ;;
 esac
 
-exec "$PY" "$SETUP" gui --target "$TARGET"
+exec "$PY" -I -B "$SETUP" gui --target "$TARGET"
 
 '''
 
@@ -446,6 +433,71 @@ def verify_source_bundle(root):
             fail(f"Source bundle checksum mismatch: {rel}")
 
 
+def bundle_python(archive, expected_sha, destination):
+    if sha256_file(archive) != expected_sha:
+        fail("Python runtime checksum mismatch")
+    with tempfile.TemporaryDirectory(prefix="gd-python-unpack-") as temp:
+        unpack = Path(temp)
+        with tarfile.open(archive) as tar:
+            tar.extractall(unpack, filter="data")
+        roots = list(unpack.iterdir())
+        if len(roots) != 1 or roots[0].name != "python":
+            fail("Unexpected standalone Python layout")
+        shutil.copytree(roots[0], destination, symlinks=True)
+    if not (destination / "bin/python3").is_file():
+        fail("Standalone Python executable missing")
+    for path in destination.rglob("*"):
+        if path.is_symlink() and not path.resolve().is_relative_to(destination.resolve()):
+            fail("Python runtime link escapes bundle")
+        if is_macho(path):
+            for dep in otool_deps(path):
+                if is_system_dep(dep) or dep == path.name:
+                    continue
+                if dep.startswith("/"):
+                    fail("External Python runtime dependency: " + dep)
+                target = resolve_dep_source(dep, path, destination)
+                if not target.is_relative_to(destination.resolve()):
+                    fail("Python dependency escapes runtime")
+            run(["codesign", "--force", "--sign", "-", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    certs = list(destination.glob("lib/python*/site-packages/pip/_vendor/certifi/cacert.pem"))
+    if certs:
+        (destination / "ssl").mkdir(exist_ok=True)
+        shutil.copy2(certs[0], destination / "ssl/cert.pem")
+    env = {**os.environ, "PYTHONHOME": str(destination), "PYTHONNOUSERSITE": "1", "PYTHONPATH": ""}
+    return capture([destination / "bin/python3", "-I", "-B", "-c", "import ssl,sqlite3,ctypes,json;import sys;print(sys.version.split()[0])"], env=env)
+
+
+def bundle_gnupg(source, destination, lock):
+    manifest = json.loads((source / "BUILD-MANIFEST.json").read_text())
+    expected = next(item["version"] for item in lock["gnupg"] if item["name"] == "gnupg")
+    if manifest["version"] != expected or not manifest["corresponding_source_included"]:
+        fail("GnuPG build provenance mismatch")
+    for item in lock["gnupg"]:
+        if sha256_file(source / "corresponding-source" / item["file"]) != item["sha256"]:
+            fail("GnuPG corresponding source checksum mismatch")
+    shutil.copytree(source, destination, symlinks=False)
+    for name in ("gpg", "gpg-agent", "gpgconf"):
+        path = destination / "bin" / name
+        if not path.is_file() or any(not is_system_dep(dep) for dep in otool_deps(path)):
+            fail("GnuPG runtime is missing or has external dependencies")
+        run(["codesign", "--force", "--sign", "-", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return capture([destination / "bin/gpg", "--version"]).splitlines()[0]
+
+
+def verify_runtime_minimum(bundle, minimum):
+    limit = tuple(int(p) for p in minimum.split("."))
+    for path in (bundle / "runtime").rglob("*"):
+        if not is_macho(path):
+            continue
+        data = capture(["otool", "-l", str(path)])
+        matches = re.findall(r"\bminos\s+([0-9.]+)", data)
+        matches += re.findall(r"cmd LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version ([0-9.]+)", data)
+        for value in matches:
+            parts = tuple(int(p) for p in value.split("."))
+            if (parts + (0,0,0))[:3] > (limit + (0,0,0))[:3]:
+                fail(f"Runtime {path.name} requires macOS {value}, above declared {minimum}")
+
+
 def main():
     if sys.platform != "darwin":
         fail("scripts/package-macos-native.py must be run on macOS")
@@ -458,8 +510,17 @@ def main():
     p.add_argument("--node-bin", help="Path to Node.js >=22.13 binary")
     p.add_argument("--postgres-prefix", help="Path to PostgreSQL 16 prefix (e.g. /opt/homebrew/opt/postgresql@16)")
     p.add_argument("--stage-dir", help="Optional persistent directory to export dmg-stage (GroupDesk.app)")
+    p.add_argument("--python-runtime", required=True, help="Pinned standalone Python install_only archive")
+    p.add_argument("--gnupg-runtime", required=True, help="Private GnuPG build output with corresponding source")
+    p.add_argument("--runtime-lock", required=True, help="Reviewed runtime versions and SHA256 lock")
+    p.add_argument("--dmg-only", action="store_true", help="Produce only the graphical Mac DMG")
     p.add_argument("--skip-dmg", action="store_true", help="Skip hdiutil .dmg creation (e.g. to sign/notarize app first)")
     a = p.parse_args()
+    if a.dmg_only and a.skip_dmg:
+        fail("Cannot skip both distribution formats")
+    lock = json.loads(Path(a.runtime_lock).read_text())
+    if lock["platform"] != "darwin/" + platform.machine():
+        fail("Runtime lock architecture does not match build host")
 
     if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", a.version):
         fail("Invalid version string")
@@ -522,6 +583,23 @@ def main():
         # Bundle relocatable PostgreSQL 16.
         pg_macho_count = bundle_relocatable_postgres(pg_prefix, bundle / "runtime/postgres")
 
+        python_version = bundle_python(Path(a.python_runtime).resolve(), lock["python"]["sha256"], bundle / "runtime/python")
+        gnupg_version = bundle_gnupg(Path(a.gnupg_runtime).resolve(), bundle / "runtime/gnupg", lock)
+        verify_runtime_minimum(bundle, lock["minimum_macos"])
+        shutil.copy2(a.runtime_lock, bundle / "runtime/RUNTIME-LOCK.json")
+        licenses = bundle / "runtime/licenses"
+        licenses.mkdir(exist_ok=True)
+        node_license = node_bin.parent.parent / "LICENSE"
+        if not node_license.is_file():
+            fail("Node runtime license missing")
+        shutil.copy2(node_license, licenses / "NODE-LICENSE.txt")
+        license_input = Path(a.python_runtime).resolve().parent / "licenses"
+        for item in [*lock["python_licenses"], lock["postgres_license"]]:
+            src = license_input / item["file"]
+            if sha256_file(src) != item["sha256"]:
+                fail("Third-party license checksum mismatch")
+            shutil.copy2(src, licenses / item["file"])
+
         # Write runtime manifest & top-level SHA256SUMS.
         runtime_manifest = {
             "build_provenance": json.loads((bundle / "distribution/BUILD-PROVENANCE.json").read_text()) if (bundle / "distribution/BUILD-PROVENANCE.json").exists() else None,
@@ -530,6 +608,10 @@ def main():
             "platform": f"darwin/{arch}",
             "macos_build_host": platform.mac_ver()[0],
             "docker_required": False,
+            "offline_self_contained": True,
+            "python_version": python_version,
+            "gnupg_version": gnupg_version,
+            "runtime_lock": lock,
             "private_data_included": False,
             "private_images_used": False,
             "source_package_sha256": source_sha,
@@ -542,8 +624,9 @@ def main():
         (bundle / "RUNTIME-MANIFEST.json").write_text(json.dumps(runtime_manifest, ensure_ascii=False, indent=2) + "\n")
 
         # 1. Create CLI .tar.gz bundle.
-        with tarfile.open(tar_dest, "w:gz") as tar:
-            tar.add(bundle, arcname=bundle_name)
+        if not a.dmg_only:
+            with tarfile.open(tar_dest, "w:gz") as tar:
+                tar.add(bundle, arcname=bundle_name)
 
         # 2. Wrap into GroupDesk.app and optionally create .dmg.
         if a.stage_dir:
@@ -572,7 +655,7 @@ def main():
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": "0.1.0",
             "CFBundleVersion": a.version,
-            "LSMinimumSystemVersion": "14.0",
+            "LSMinimumSystemVersion": lock["minimum_macos"],
             "NSHighResolutionCapable": True,
         }
         with (contents / "Info.plist").open("wb") as f:
@@ -591,6 +674,9 @@ def main():
         readme_src = bundle / "distribution/README-macos.md"
         if readme_src.is_file():
             shutil.copy2(readme_src, dmg_stage / "安装与使用说明.md")
+        simple_guide = bundle / "distribution/INSTALL-macos.txt"
+        if simple_guide.is_file():
+            shutil.copy2(simple_guide, dmg_stage / "先看这里.txt")
 
         if not a.skip_dmg:
             run([
@@ -606,17 +692,18 @@ def main():
                 str(dmg_dest),
             ], stdout=subprocess.DEVNULL)
 
-    tar_sha = sha256_file(tar_dest)
-    artifacts = {
-        "tar_gz": {"file": tar_dest.name, "sha256": tar_sha, "bytes": tar_dest.stat().st_size},
-    }
+    artifacts = {}
     sums_lines = []
+    if tar_dest.is_file():
+        tar_sha = sha256_file(tar_dest)
+        artifacts["tar_gz"] = {"file": tar_dest.name, "sha256": tar_sha, "bytes": tar_dest.stat().st_size}
+        sums_lines.append(f"{tar_sha}  {tar_dest.name}")
     if not a.skip_dmg and dmg_dest.is_file():
         dmg_sha = sha256_file(dmg_dest)
         artifacts["dmg"] = {"file": dmg_dest.name, "sha256": dmg_sha, "bytes": dmg_dest.stat().st_size}
         sums_lines.append(f"{dmg_sha}  {dmg_dest.name}")
-    sums_lines.append(f"{tar_sha}  {tar_dest.name}")
     (out_dir / "SHA256SUMS").write_text("\n".join(sums_lines) + "\n")
+
     result = {
         "build_provenance": runtime_manifest.get("build_provenance"),
         "version": a.version,
@@ -626,6 +713,9 @@ def main():
         "source_package_sha256": source_sha,
         "node_version": node_ver,
         "postgres_version": pg_ver,
+        "python_version": python_version,
+        "gnupg_version": gnupg_version,
+        "offline_self_contained": True,
         "relocation_verified": True,
         "artifacts": artifacts,
     }

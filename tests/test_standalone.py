@@ -67,6 +67,6 @@ class Safety(unittest.TestCase):
 
  def test_macos_launcher_reports_setup_failure_separately(self):
   pkg_macos=module('gdpackage_macos',ROOT/'scripts/package-macos-native.py')
-  self.assertIn('exec "$PY" "$SETUP" gui --target "$TARGET"',pkg_macos.LAUNCHER_SCRIPT)
+  self.assertIn('exec "$PY" -I -B "$SETUP" gui --target "$TARGET"',pkg_macos.LAUNCHER_SCRIPT)
   self.assertIn('macos-setup.py',pkg_macos.LAUNCHER_SCRIPT)
 if __name__=='__main__':unittest.main()
