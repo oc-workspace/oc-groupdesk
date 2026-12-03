@@ -1,16 +1,17 @@
 {
   "production_repository": "oWinnieo/oc-groupdesk",
-  "production_commit": "39454151f08d7c94b6feadcbec9a3517aa0c4b93",
-  "production_pr": 166,
+  "production_commit": "83fee0e83ca839680c7d9d2e381e8354469518f2",
+  "production_pr": 176,
   "pr_merged": true,
   "source_base_commit": "24515a3",
   "package_refresh_date": "2026-12-03",
   "native_packaging_overlay": true,
   "repair_sha256": {
     "integration/maibot/reliability/chat_reliability.py": "ecfb639c0dadafba530f23c4768c05a84ee05072249fd1a62a3afef6f6c0469a",
-    "integration/maibot/reliability/install.py": "09f091bf42678747d2ca4d61512fc2be990c287c928a6767fc7e317022036c53"
+    "integration/maibot/reliability/install.py": "3b95226ff1a17254e3cec0f3ee16f99d3fdaa56305e1b0d385fb7617358166b6"
   },
   "native_features": [
     "scoped macOS uninstall and cleanup"
-  ]
+  ],
+  "included_prior_production_commit": "39454151f08d7c94b6feadcbec9a3517aa0c4b93"
 }
