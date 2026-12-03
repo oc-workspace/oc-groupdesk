@@ -21,7 +21,7 @@ func validateArguments(_ args:[String]) throws {
     case "read": values = ["--chat","--snapshot","--composer-top"]
     case "watch": values = ["--chat","--snapshot","--composer-top","--seconds","--interval"]
     case "send": values = ["--chat","--text","--text-file","--id","--composer-top","--state-dir","--send-key"]; flags = ["--dry-run"]
-    case "help","doctor","self-test": values = []
+    case "help","doctor","permissions","self-test": values = []
     default: throw fail("unknown_command")
     }
     var index = 1, seen = Set<String>()
@@ -38,6 +38,7 @@ func validateArguments(_ args:[String]) throws {
 func printUsage() {
     print("""
     wechat-ui doctor
+    wechat-ui permissions
     wechat-ui read --chat 'Exact title' [--snapshot /path/image.png]
     wechat-ui watch --chat 'Exact title' [--seconds 30] [--interval 0.5]
     wechat-ui send --chat 'Exact title' --text 'Single-line text' --id UNIQUE_ID

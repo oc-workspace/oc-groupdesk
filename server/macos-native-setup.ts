@@ -14,6 +14,7 @@ import {accessibleBot} from './user-access.js';
 import {allowed} from '../shared/user-permissions.js';
 import {digest,token,requireCondition} from './security.js';
 
+const setupRequests=new Set<string>();
 const activeJobs=new Map<string,{id:string;cancel:()=>void}>();
 const actions=['cancel','prepare','login','permissions','probe','capture','connect','start','stop'] as const;
 const input=z.object({action:z.enum(actions),confirmed:z.literal(true),license_accepted:z.boolean().optional(),
@@ -79,6 +80,9 @@ export function registerMacNativeSetup(app:express.Express){
  });
  app.post('/api/bots/:id/native-setup',async(req,res)=>{
   const c=await context(req),body=input.parse(req.body);
+  requireCondition(!setupRequests.has(c.id),409,'本机器人的上一步操作仍在保存，请稍后刷新');
+  setupRequests.add(c.id);
+  try{
   if(body.action==='cancel'){const job=await json(c.status).catch(()=>null),active=activeJobs.get(c.id);requireCondition(job?.status==='working'&&active?.id===job.id,409,'没有可取消的当前任务；请刷新状态');active!.cancel();await audit(req.admin!.username,'bot.native_mac_cancel',c.id,{job_id:job.id},controlPool);res.json({ok:true});return;}
   requireCondition(c.bot.state==='paused'||body.action==='stop'||body.action==='start'&&c.bot.state==='active',409,'请先在后台暂停机器人并确认停止，再准备或修改本机环境');
   const authorized=c.task.requested_wechat_id===c.bot.wechat_id&&c.task.account_confirmed_by===c.bot.owner_user_id&&!!c.task.account_confirmed_at&&c.task.reader_authorized_by===c.bot.owner_user_id&&!!c.task.reader_authorized_at;
@@ -100,7 +104,7 @@ export function registerMacNativeSetup(app:express.Express){
      await db.query('DELETE FROM managed_bot_adapters WHERE bot_id=$1',[c.id]);
      await db.query("INSERT INTO managed_bot_adapters(token_hash,bot_id,name,group_external_ids) VALUES($1,$2,'native-mac','[]')",[digest(secret),c.id]);
      await db.query('UPDATE managed_bots SET runtime_instance_id=$2,revision=revision+1 WHERE id=$1',[c.id,instance]);
-     await db.query("INSERT INTO managed_bot_device_pairings(code_hash,bot_id,owner_user_id,expires_at,consumed_at,instance_id) VALUES($1,$2,$3,now(),now(),$4)",[digest(token()),c.id,req.admin!.id,instance]);
+     await db.query("INSERT INTO managed_bot_device_pairings(code_hash,bot_id,owner_user_id,expires_at,consumed_at,instance_id) VALUES($1,$2,$3,now()+interval '10 minutes',now(),$4)",[digest(token()),c.id,req.admin!.id,instance]);
     });
     connection={contract:1,bot_id:c.id,wechat_id:c.bot.wechat_id,runtime_instance_id:instance,url:new URL(process.env.PUBLIC_ORIGIN||'http://localhost:3110').origin,token:secret,groups:{}};
    }
@@ -139,5 +143,6 @@ export function registerMacNativeSetup(app:express.Express){
   }
   const job=await execute(c,action,payload,callback);
   await audit(req.admin!.username,'bot.native_mac_'+body.action,c.id,{job_id:job.id},controlPool);res.status(202).json(job);
+  }finally{setupRequests.delete(c.id);}
  });
 }

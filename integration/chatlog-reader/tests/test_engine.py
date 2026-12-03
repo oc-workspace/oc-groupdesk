@@ -47,6 +47,19 @@ class EngineTests(unittest.TestCase):
         connection=sqlite3.connect(self.message)
         connection.execute('INSERT INTO '+self.table(group)+' VALUES(1,?,?,?,?,NULL)',(int(time.time())-10,sender,text,server))
         connection.commit();connection.close()
+    def test_native_unique_group_guard_rechecks_renames_after_binding(self):
+        self.engine.config['require_unique_group_names']=True
+        for group,native_id in zip(self.engine.config['groups'],['native-a@chatroom','native-b@chatroom']):group['native_id']=native_id
+        self.engine.sync()
+        with sqlite3.connect(self.storage/'contact/contact.db') as db:db.execute("UPDATE contact SET nick_name='Renamed group' WHERE username='native-a@chatroom'")
+        self.engine.signatures.pop('contacts',None)
+        with self.assertRaisesRegex(RuntimeError,'group_name_changed_or_ambiguous'):self.engine.refresh_contacts()
+    def test_native_unique_group_guard_rejects_duplicate_display_names(self):
+        self.engine.config['require_unique_group_names']=True
+        for group,native_id in zip(self.engine.config['groups'],['native-a@chatroom','native-b@chatroom']):group['native_id']=native_id
+        with sqlite3.connect(self.storage/'contact/contact.db') as db:db.execute("UPDATE contact SET nick_name='Synthetic A' WHERE username='private@chatroom'")
+        with self.assertRaisesRegex(RuntimeError,'group_name_changed_or_ambiguous'):self.engine.refresh_contacts()
+
     def test_native_join_identifies_invitee_not_inviter(self):
         raw = '''17446360316@chatroom:
 <sysmsg type="sysmsgtemplate"><sysmsgtemplate><content_template>

@@ -38,6 +38,7 @@ export function MacRobotSetup({botId,api,onUpdate,notify,onAvailable}:{botId:str
  {data.prepared&&data.live&&!data.live.online&&<p className="hint">MaiBot：{data.live.connected?'已连接':'等待启动或连接'} · 读取器：{data.live.reader_connected?'已连接':'等待授权或读取验证'} · 桥接进程：{data.live.components?.bridge?'已启动':'尚未启动'}。只有完整接入检查通过才能启用。</p>}
  {data.live?.online===true&&<p className="deployment-success">读取器、MaiBot和桥接的本机连接已正常；是否可启用仍按接入任务的真实健康和模型权限判断。</p>}
  {(error||data.job?.status==='blocked')&&<p className="form-error" role="alert">{error||errors[result?.error]||'本步骤尚未完成，请刷新并根据提示继续。现有资料已保留。'}</p>}
+ <p className="hint">系统授权时，请按Mac弹窗为GroupDesk或本包的wechat-gui-sender、wechat-ui-connect组件开启辅助功能及屏幕录制；这些开关仍由你本人操作。未安装微信时，请先从微信官方渠道安装并登录。</p>
  <p className="hint">电脑必须保持开机、不休眠，微信需要登录且可操作。发送时会核对当前账号和目标群；不确定是否发出时不会自动重发。</p>
  {confirm&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label="确认本机机器人操作"><h2>{confirm==='prepare'?'准备本机机器人':confirm==='capture'?'确认登录期读取准备':'启动本机组件'}</h2>
  <p>{confirm==='prepare'?'将在本机GroupDesk资料目录为此机器人准备MaiBot、读取器和桥接，不下载运行包、不修改已有微信，也不开始读取聊天。':confirm==='capture'?'仅处理本人确认的微信账号。请先自行退出当前微信；程序将使用独立兼容副本准备读取，可能提示重新登录。密钥只在本机加密保存，不上传站点或模型；不兼容时停止并保留原资料。':'将启动本机器人专属的MaiBot、读取器与桥接。只有已授权的群可读取；后台启用前不会自动回复。原始聊天资料留在这台Mac；启用后的模型调用会按你配置的模型服务处理必要上下文。'}</p>

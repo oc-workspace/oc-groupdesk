@@ -70,6 +70,10 @@ func preflight(_ chat:String)throws->[String:Any]{
    let args=CommandLine.arguments
    let result:[String:Any]
    if args.count==2&&args[1]=="self-test"{result=["status":"ready","self_test":true]}
+   else if args.count==2&&args[1]=="permissions"{
+    _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String:true] as CFDictionary)
+    result=["status":"permission_required","accessibility":AXIsProcessTrusted()]
+   }
    else{guard args.count==3&&args[1]=="preflight",!args[2].isEmpty,args[2].count<=200 else{throw UIProblem(code:"invalid_arguments")};result=try preflight(args[2])}
    print(String(data:try JSONSerialization.data(withJSONObject:result,options:.sortedKeys),encoding:.utf8)!)
   }catch{let code=(error as? UIProblem)?.code ?? "ui_unavailable";print("{\"status\":\"blocked\",\"error\":\"\(code)\"}");exit(1)}

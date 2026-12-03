@@ -91,7 +91,11 @@ try:
  assert action(bot,'prepare',admin)[0]==400
  assert action(bot,'probe',admin)[0]==409
  checks['owner_only_and_license_reading_gates']=True
- assert action(bot,'prepare',admin,license_accepted=True)[0]==202
+ from concurrent.futures import ThreadPoolExecutor
+ with ThreadPoolExecutor(max_workers=2) as executor:
+  parallel=list(executor.map(lambda _:action(bot,'prepare',admin,license_accepted=True)[0],range(2)))
+ assert sorted(parallel)==[202,409],parallel
+ checks['concurrent_prepare_cannot_replace_runtime_binding']=True
  state=wait(bot,admin);assert state['job']['status']=='completed' and state['prepared'],state
  private=root/'robots'/bot
  assert (private/'maibot/config/bot_config.toml').is_file() and (private/'reader/secrets/vault-private.pem').stat().st_mode&0o777==0o600

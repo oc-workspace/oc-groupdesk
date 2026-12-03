@@ -749,6 +749,8 @@ def main():
             "CFBundleVersion": (lambda m: f"{int(m[1])%100*100+int(m[2])}.{int(m[3])}.{int(m[4])}" if m else "1")(re.search(r"(\d{4})(\d{2})(\d{2})-r(\d+)$", a.version)),
             "LSMinimumSystemVersion": lock["minimum_macos"],
             "NSHighResolutionCapable": True,
+            "NSAppleEventsUsageDescription": "由你确认后打开微信并准备本机器人；不会替你登录。",
+            "NSScreenCaptureUsageDescription": "仅在你授权的微信群核对窗口和发送结果，防止发错群或重复发送。",
         }
         with (contents / "Info.plist").open("wb") as f:
             plistlib.dump(info_plist, f)

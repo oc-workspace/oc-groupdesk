@@ -55,7 +55,7 @@ def device_consent(root,payload,reading=False):
 
 def wechat_metadata():
     import plistlib
-    for app in [Path('/Applications/WeChat.app'),Path.home()/'Applications/WeChat.app']:
+    for app in [Path('/Applications')/n for n in ['WeChat.app','Weixin.app']]+[Path.home()/'Applications'/n for n in ['WeChat.app','Weixin.app']]:
         path=app/'Contents/Info.plist'
         if path.is_file():
             info=plistlib.loads(path.read_bytes())
@@ -262,6 +262,8 @@ def main():
         elif a.action=='login':
             subprocess.run(['/usr/bin/open','-b','com.tencent.xinWeChat'],check=True);result={'status':'please_login_on_device'}
         else:
+            for name in ['wechat-gui-sender','wechat-ui-connect']:
+                subprocess.run([str(ROBOT_RUNTIME/'bin'/name),'permissions'],capture_output=True,text=True,timeout=180,check=True)
             subprocess.run(['/usr/bin/open','x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'],check=True);result={'status':'permission_required'}
         print(json.dumps(result,ensure_ascii=False))
     finally:os.close(fd)

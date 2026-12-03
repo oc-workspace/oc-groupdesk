@@ -118,6 +118,11 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         do { try validateArguments(Array(CommandLine.arguments.dropFirst())) }
         catch { emit(["type":"error", "reason":error.localizedDescription]); exit(2) }
         if command == "doctor" { doctor(); return }
+        if command == "permissions" {
+            _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String:true] as CFDictionary)
+            _ = CGRequestScreenCaptureAccess()
+            doctor(); return
+        }
         if command == "send" {
             do { try await sendMessage() } catch {
                 emit(["type":"error", "reason":error.localizedDescription]); exit(2)
