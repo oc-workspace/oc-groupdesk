@@ -174,5 +174,59 @@
     "file": "POSTGRESQL-COPYRIGHT.txt",
     "url": "https://raw.githubusercontent.com/postgres/postgres/REL_16_11/COPYRIGHT",
     "sha256": "5ed3ce5c9373dff7f98b1fae7a6c7ccd98df7d734d46d24c1bcebf1240be8307"
-  }
+  },
+  "postgres_portable_dependencies": [
+    {
+      "name": "openssl",
+      "version": "3.6.2",
+      "file": "openssl-3.6.2.tar.gz",
+      "url": "https://github.com/openssl/openssl/releases/download/openssl-3.6.2/openssl-3.6.2.tar.gz",
+      "sha256": "aaf51a1fe064384f811daeaeb4ec4dce7340ec8bd893027eee676af31e83a04f"
+    },
+    {
+      "name": "zstd",
+      "version": "1.5.7",
+      "file": "zstd-1.5.7.tar.gz",
+      "url": "https://github.com/meta/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
+      "sha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3"
+    }
+  ],
+  "redistribution_sources": [
+    {
+      "component": "postgresql@16",
+      "file": "postgresql-16.11.tar.bz2",
+      "url": "https://ftp.postgresql.org/pub/source/v16.11/postgresql-16.11.tar.bz2",
+      "sha256": "6deb08c23d03d77d8f8bd1c14049eeef64aef8968fd8891df2dfc0b42f178eac"
+    },
+    {
+      "component": "gettext",
+      "file": "gettext-0.26.tar.gz",
+      "url": "https://ftp.gnu.org/gnu/gettext/gettext-0.26.tar.gz",
+      "sha256": "39acf4b0371e9b110b60005562aace5b3631fed9b1bb9ecccfc7f56e58bb1d7f"
+    },
+    {
+      "component": "readline",
+      "file": "readline-8.3.tar.gz",
+      "url": "https://ftp.gnu.org/gnu/readline/readline-8.3.tar.gz",
+      "sha256": "fe5383204467828cd495ee8d1d3c037a7eba1389c22bc6a041f627976f9061cc"
+    },
+    {
+      "component": "readline-patch",
+      "file": "readline83-001",
+      "url": "https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-001",
+      "sha256": "21f0a03106dbe697337cd25c70eb0edbaa2bdb6d595b45f83285cdd35bac84de"
+    },
+    {
+      "component": "readline-patch",
+      "file": "readline83-002",
+      "url": "https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-002",
+      "sha256": "e27364396ba9f6debf7cbaaf1a669e2b2854241ae07f7eca74ca8a8ba0c97472"
+    },
+    {
+      "component": "readline-patch",
+      "file": "readline83-003",
+      "url": "https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-003",
+      "sha256": "72dee13601ce38f6746eb15239999a7c56f8e1ff5eb1ec8153a1f213e4acdb29"
+    }
+  ]
 }

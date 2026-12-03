@@ -299,6 +299,24 @@ def bundle_relocatable_postgres(pg_prefix, dest_pg):
     )
     for mf in order:
         run(["codesign", "--force", "--sign", "-", str(mf)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    license_root = dest_pg / "dependency-licenses"
+    seen = set()
+    for original in origin_map.values():
+        parts = original.parts
+        if "Cellar" not in parts:
+            continue
+        index = parts.index("Cellar")
+        if len(parts) < index + 3:
+            continue
+        prefix = Path(*parts[:index+3])
+        if prefix in seen:
+            continue
+        seen.add(prefix)
+        for path in prefix.rglob("*"):
+            if path.is_file() and path.name.upper().startswith(("LICENSE", "COPYING", "COPYRIGHT", "NOTICE")):
+                dest = license_root / prefix.parent.name / str(path.relative_to(prefix))
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, dest)
     return len(macho_files)
 
 
@@ -484,6 +502,52 @@ def bundle_gnupg(source, destination, lock):
     return capture([destination / "bin/gpg", "--version"]).splitlines()[0]
 
 
+def replace_portable_pg_libraries(source, postgres, lock):
+    report = json.loads((source / "BUILD-MANIFEST.json").read_text())
+    if report["source"] != lock["postgres_portable_dependencies"] or report["minimum_macos"] != lock["minimum_macos"]:
+        fail("Portable PostgreSQL dependency provenance mismatch")
+    for name, expected in report["files"].items():
+        if sha256_file(source / name) != expected:
+            fail("Portable dependency checksum mismatch")
+    names = {"libssl.3.dylib", "libcrypto.3.dylib", "libzstd.1.dylib"}
+    for name in names:
+        dest = postgres / "lib" / name
+        shutil.copy2(source / "lib" / name, dest)
+        dest.chmod(0o755)
+        for dep in otool_deps(dest):
+            if is_system_dep(dep):
+                continue
+            target = Path(dep).name
+            if target not in names:
+                fail("Unexpected portable dependency: " + dep)
+            run(["install_name_tool", "-change", dep, "@loader_path/" + target, str(dest)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        run(["install_name_tool", "-id", "@loader_path/" + name, str(dest)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        run(["codesign", "--force", "--sign", "-", str(dest)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    shutil.copytree(source / "licenses", postgres / "portable-dependency-licenses")
+    (postgres / "PORTABLE-DEPENDENCIES.json").write_text(json.dumps(report, indent=2) + "\n")
+
+
+def bundle_distribution_sources(archive_folder, bundle, lock, pg_prefix):
+    target = bundle / "runtime/corresponding-source"
+    target.mkdir(parents=True)
+    for item in [*lock["redistribution_sources"], *lock["postgres_portable_dependencies"]]:
+        source = archive_folder / ("redistribution-source/" + item["file"] if item in lock["redistribution_sources"] else item["file"])
+        if sha256_file(source) != item["sha256"]:
+            fail("Redistributed source checksum mismatch")
+        shutil.copy2(source, target / item["file"])
+    for recipe in (archive_folder / "redistribution-source").glob("*.rb"):
+        shutil.copy2(recipe, target / recipe.name)
+    (target / "POSTGRES-CONFIGURE.txt").write_text(capture([pg_prefix / "bin/pg_config", "--configure"]) + "\n")
+    recipes = bundle / "runtime/build-recipes"
+    recipes.mkdir()
+    for name in ("package-macos-native.py", "build-macos-gnupg.py", "build-macos-portable-libs.py"):
+        source = Path(__file__).parent / name
+        if not source.exists():
+            fail("Runtime build recipe missing")
+        shutil.copy2(source, recipes / name)
+    (target / "README.txt").write_text("Corresponding sources, patches and original build recipes for bundled command-line components are included here. GnuPG has its own complete source folder under runtime/gnupg/corresponding-source. Versions and source checksums are in runtime/RUNTIME-LOCK.json; relocation/signing recipes are in runtime/build-recipes.\n")
+
+
 def verify_runtime_minimum(bundle, minimum):
     limit = tuple(int(p) for p in minimum.split("."))
     for path in (bundle / "runtime").rglob("*"):
@@ -512,6 +576,7 @@ def main():
     p.add_argument("--stage-dir", help="Optional persistent directory to export dmg-stage (GroupDesk.app)")
     p.add_argument("--python-runtime", required=True, help="Pinned standalone Python install_only archive")
     p.add_argument("--gnupg-runtime", required=True, help="Private GnuPG build output with corresponding source")
+    p.add_argument("--portable-pg-libs", required=True, help="Checked macOS-targeted OpenSSL/Zstd build")
     p.add_argument("--runtime-lock", required=True, help="Reviewed runtime versions and SHA256 lock")
     p.add_argument("--dmg-only", action="store_true", help="Produce only the graphical Mac DMG")
     p.add_argument("--skip-dmg", action="store_true", help="Skip hdiutil .dmg creation (e.g. to sign/notarize app first)")
@@ -582,10 +647,12 @@ def main():
 
         # Bundle relocatable PostgreSQL 16.
         pg_macho_count = bundle_relocatable_postgres(pg_prefix, bundle / "runtime/postgres")
+        replace_portable_pg_libraries(Path(a.portable_pg_libs).resolve(), bundle / "runtime/postgres", lock)
 
         python_version = bundle_python(Path(a.python_runtime).resolve(), lock["python"]["sha256"], bundle / "runtime/python")
         gnupg_version = bundle_gnupg(Path(a.gnupg_runtime).resolve(), bundle / "runtime/gnupg", lock)
         verify_runtime_minimum(bundle, lock["minimum_macos"])
+        bundle_distribution_sources(Path(a.python_runtime).resolve().parent, bundle, lock, pg_prefix)
         shutil.copy2(a.runtime_lock, bundle / "runtime/RUNTIME-LOCK.json")
         licenses = bundle / "runtime/licenses"
         licenses.mkdir(exist_ok=True)
