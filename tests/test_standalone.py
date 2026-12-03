@@ -56,6 +56,15 @@ class Safety(unittest.TestCase):
     self.assertTrue((target/'instance.json').is_file())
     self.assertEqual(target.stat().st_mode&0o777,0o700)
     self.assertRaises(RuntimeError,manage.initialize,args)
+ def test_macos_port_probe_accepts_closed_server_timewait_but_rejects_listener(self):
+  with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as server:
+   server.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+   server.bind(('127.0.0.1',0));port=server.getsockname()[1];server.listen()
+   self.assertFalse(manage_macos.port_available(port))
+   with socket.create_connection(('127.0.0.1',port)) as client:
+    connection,_=server.accept();connection.close();self.assertEqual(client.recv(1),b'')
+  self.assertTrue(manage_macos.port_available(port))
+
  def test_macos_launcher_reports_setup_failure_separately(self):
   pkg_macos=module('gdpackage_macos',ROOT/'scripts/package-macos-native.py')
   self.assertIn("if '$PY' '$MANAGE' init",pkg_macos.LAUNCHER_SCRIPT)
