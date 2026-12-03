@@ -71,6 +71,13 @@ def json_write(path, value):
     path.chmod(0o600)
 
 
+@contextlib.contextmanager
+def recovery_temp(prefix):
+    # macOS exposes /var as an alias of /private/var; archive destinations stay canonical.
+    with tempfile.TemporaryDirectory(prefix=prefix) as temp:
+        yield Path(temp).resolve()
+
+
 def extract(tar, dest, prefix=""):
     """Safely extract tar archive members, rejecting traversal, absolute paths, links, and devices."""
     for m in tar:
@@ -781,7 +788,7 @@ def backup(a):
         if i.service_pid(svc):
             running.append(svc)
     i.pg_start()
-    with tempfile.TemporaryDirectory(prefix="groupdesk-backup-") as temp:
+    with recovery_temp("groupdesk-backup-") as temp:
         root = Path(temp) / "backup"
         root.mkdir()
         (root / "databases").mkdir()
@@ -899,7 +906,7 @@ def restore(a):
         fail("Restore requires a NEW empty instance; existing data is never replaced")
     if not a.confirm_empty_target:
         fail("Review the new target and use --confirm-empty-target")
-    with tempfile.TemporaryDirectory(prefix="groupdesk-restore-") as temp:
+    with recovery_temp("groupdesk-restore-") as temp:
         temp = Path(temp)
         source = Path(a.source).resolve()
         if source.is_file():

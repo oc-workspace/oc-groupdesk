@@ -55,5 +55,25 @@ class OfflineSafety(unittest.TestCase):
    root=Path(tmp);(root/"runtime").mkdir();(root/"runtime/binary").touch()
    with patch.object(pkg,"is_macho",return_value=True),patch.object(pkg,"capture",return_value="cmd LC_BUILD_VERSION\nminos 15.0\n"):
     self.assertRaises(RuntimeError,pkg.verify_runtime_minimum,root,"14.0")
+ def test_recovery_temp_canonicalizes_system_alias_without_allowing_payload_links(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp).resolve();real=root/"real";real.mkdir();alias=root/"system-alias";alias.symlink_to(real,target_is_directory=True)
+   context=Mock();context.__enter__=Mock(return_value=str(alias));context.__exit__=Mock(return_value=False)
+   with patch.object(m.tempfile,"TemporaryDirectory",return_value=context):
+    with m.recovery_temp("synthetic-") as dest:
+     self.assertEqual(dest,real)
+     archive=io.BytesIO()
+     with tarfile.open(fileobj=archive,mode="w") as t:
+      member=tarfile.TarInfo("safe.txt");member.size=1;t.addfile(member,io.BytesIO(b"x"))
+     archive.seek(0)
+     with tarfile.open(fileobj=archive) as t:m.extract(t,dest)
+     self.assertEqual((real/"safe.txt").read_bytes(),b"x")
+     (real/"escape").symlink_to(root,target_is_directory=True);archive=io.BytesIO()
+     with tarfile.open(fileobj=archive,mode="w") as t:
+      member=tarfile.TarInfo("escape/never-written");member.size=1;t.addfile(member,io.BytesIO(b"x"))
+     archive.seek(0)
+     with tarfile.open(fileobj=archive) as t:self.assertRaises(RuntimeError,m.extract,t,dest)
+     self.assertFalse((root/"never-written").exists())
+
 if __name__=="__main__":unittest.main()
 
