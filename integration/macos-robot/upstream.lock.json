@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "maibot": {
+    "version": "1.3.18",
+    "repository": "https://github.com/Mai-with-u/MaiBot",
+    "commit": "2a9af62cec37035d29237acbe2cf3adceb700b27",
+    "files": [
+      {
+        "file": "maibot-1.3.18-py3-none-any.whl",
+        "url": "https://files.pythonhosted.org/packages/d8/30/35c52a79870df424411dad03f2d45d8557a31c1386ef2eb9a4dcba88d8b3/maibot-1.3.18-py3-none-any.whl",
+        "sha256": "283c5d34f5b786ab67a35f148c44c60f135cc5ea353e072ba1c25dae7a35ce4b",
+        "bytes": 2760801
+      },
+      {
+        "file": "maibot-1.3.18.tar.gz",
+        "url": "https://files.pythonhosted.org/packages/39/33/29108f7109ceafbc68b5e2e7ac0edd574485dbd6d3f80bc74b2ed797006a/maibot-1.3.18.tar.gz",
+        "sha256": "52a5caecdf630255496add065dd666228173cb2ee361d444229f9209cea8df01",
+        "bytes": 2339749
+      }
+    ]
+  },
+  "runtime_overlay": {
+    "source": "reviewed GroupDesk production code, program-file allowlist only",
+    "export_date": "2026-12-03",
+    "private_data_included": false
+  }
+}

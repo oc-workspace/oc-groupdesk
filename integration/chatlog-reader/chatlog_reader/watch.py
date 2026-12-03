@@ -228,3 +228,8 @@ def synchronize(engine, stop, changes):
                 if changes.drain()=='overflow':reason='overflow'
     finally:
         changes._update(running=False)
+
+# Native Mac bundles use vnode events; the Linux backend is unchanged.
+import sys
+if sys.platform == 'darwin':
+    from .macos_watch import FileChanges

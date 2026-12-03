@@ -491,6 +491,8 @@ class Instance:
         env["PORT"] = str(self.app_port)
         env.setdefault("HOST", "127.0.0.1")
         env["GROUPDESK_SUMMARY_LIBRARY"] = "generic"
+        env["GROUPDESK_MAC_NATIVE_BUNDLE"] = str(BUNDLE)
+        env["GROUPDESK_MAC_NATIVE_ROOT"] = str(self.root)
         env["PATH"] = f"{self.node_bin.parent}:{self.pg_info['bin']}:{env.get('PATH', '/usr/bin:/bin')}"
         if self.meta.get("isolated"):
             env["HTTP_PROXY"] = "http://127.0.0.1:1"
@@ -731,8 +733,82 @@ def up(a):
     print(f"Healthy: {i.appenv['PUBLIC_ORIGIN']} ; workers {'enabled' if a.workers else 'not started'}")
 
 
+def native_robot_module():
+    import importlib.util
+    path = BUNDLE / "integration/macos-robot/installer.py"
+    spec = importlib.util.spec_from_file_location("gd_native_robot_management", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+def native_robot_roots(root):
+    folder = Path(root) / "robots"
+    if not folder.exists():
+        return []
+    if folder.is_symlink() or folder.stat().st_uid != os.getuid():
+        fail("机器人资料目录无法确认归属，已保留。")
+    result = []
+    for path in folder.iterdir():
+        if path.is_file() and re.fullmatch(r"\.[a-f0-9-]{36}\.setup\.lock", path.name) and not path.is_symlink():
+            continue
+        if path.is_symlink() or not path.is_dir() or not re.fullmatch(r"[a-f0-9-]{36}", path.name) or path.stat().st_uid != os.getuid():
+            fail("机器人目录内有未登记的资料，已停止清理。")
+        marker = json.loads((path / "native-installation.json").read_text())
+        if marker.get("bot_id") != path.name:
+            fail("机器人资料归属不一致，已保留。")
+        result.append(path)
+    return result
+
+def native_robot_pids(root):
+    tasks = Path(root) / "run/native-setup"
+    if tasks.is_dir():
+        for task in tasks.glob("*.json"):
+            record = json.loads(task.read_text())
+            if record.get("status") == "working" and time.time()*1000-record.get("started_at", 0) < 10*60*1000:
+                fail("机器人组件仍在准备，请等待安装任务完成后再维护或清理。")
+    module = None
+    found = []
+    for robot in native_robot_roots(root):
+        module = module or native_robot_module()
+        for mode in ("reader", "maibot", "bridge"):
+            record = robot / "run" / (mode + ".json")
+            if not record.exists():
+                continue
+            pid = json.loads(record.read_text()).get("pid")
+            if not isinstance(pid, int) or pid <= 1:
+                fail("机器人进程记录无效，已停止维护。")
+            if pid_alive(pid):
+                if not module.owned_process(robot, mode, pid):
+                    fail("机器人进程不属于当前安装，已停止维护。")
+                found.append(pid)
+    return found
+
+def stop_native_robots(root):
+    native_robot_pids(root)
+    roots = native_robot_roots(root)
+    if not roots:
+        return []
+    module = native_robot_module()
+    running = []
+    for robot in roots:
+        if any(module.status(robot)["components"].values()):
+            running.append(robot)
+        module.stop(robot)
+    return running
+
+def resume_native_robots(roots):
+    if not roots:
+        return
+    module = native_robot_module()
+    for robot in roots:
+        try:
+            module.start(robot, {"reading_authorized": True, "license_accepted": True})
+        except Exception:
+            print("机器人组件未自动恢复；资料已保留，请回到接入任务检查并启动。", file=sys.stderr)
+
 def down(a):
     i = Instance(a.target, a.node_bin, a.postgres_bin)
+    stop_native_robots(i.root)
     for svc in ["interaction-worker", "worker", "app"]:
         i.stop_node_service(svc)
     i.pg_stop()
@@ -783,6 +859,7 @@ def backup(a):
     if dest.exists():
         fail("Backup destination already exists")
     gpg_tools()
+    running_robots = stop_native_robots(i.root)
     running = []
     for svc in ["interaction-worker", "worker", "app"]:
         if i.service_pid(svc):
@@ -852,6 +929,10 @@ def backup(a):
             json_write(root / "databases.json", dbs)
             json_write(root / "database-fingerprints.json", fingerprints)
             shutil.copytree(i.files_dir, root / "files", symlinks=True)
+            if (i.root / "robots").exists():
+                shutil.copytree(i.root / "robots", root / "native-robots", symlinks=False)
+            if (i.root / "native-robot-recovery").exists():
+                shutil.copytree(i.root / "native-robot-recovery", root / "native-recovery", symlinks=False)
             shutil.copy2(i.config / "app.env", root / "app.env")
             json_write(
                 root / "metadata.json",
@@ -873,6 +954,7 @@ def backup(a):
                 i.start_node_service("worker", "server/worker.ts")
             if "interaction-worker" in running:
                 i.start_node_service("interaction-worker", "server/interactions/templates.ts")
+            resume_native_robots(running_robots)
         json_write(root / "MANIFEST.json", manifest(root))
         plain = Path(temp) / "backup.tar"
         with tarfile.open(plain, "w") as tar:
@@ -952,6 +1034,11 @@ def restore(a):
         if portable:
             shutil.rmtree(i.files_dir)
             shutil.copytree(source / "files", i.files_dir, symlinks=False)
+            if (source / "native-robots").exists():
+                shutil.copytree(source / "native-robots", i.root / "native-robot-recovery" / "active", symlinks=False)
+                # Recovery is outside DATA_DIR: credential files are never web upload/download resources.
+            if (source / "native-recovery").exists():
+                shutil.copytree(source / "native-recovery", i.root / "native-robot-recovery" / "previous", symlinks=False)
         else:
             with tarfile.open(source / "files-and-release.tar.gz") as tar:
                 extract(tar, i.files_dir, "opt/persist/groupdesk/files/")

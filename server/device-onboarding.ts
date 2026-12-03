@@ -1,3 +1,4 @@
+import {registerMacNativeSetup} from './macos-native-setup.js';
 import {registerInstallationAdmin,registerInstallationDeviceReports,installationSummary} from './installation-diagnostics.js';
 import type express from 'express';
 import {rateLimit} from 'express-rate-limit';
@@ -46,6 +47,7 @@ export function registerDevicePairing(app:express.Express){
  });
 }
 export function registerDeviceOnboarding(app:express.Express,caller=callTextModel){
+ registerMacNativeSetup(app);
  registerInstallationAdmin(app,(id,user)=>onboardingReport(id,user.id,user.role==='super_admin'));
  app.put('/api/bots/:id/onboarding/deployment',async(req,res)=>{
   const id=z.uuid().parse(req.params.id);await accessibleBot(req.admin!,id);manage(req);

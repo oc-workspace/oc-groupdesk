@@ -13,7 +13,8 @@
   "native_features": [
     "scoped macOS uninstall and cleanup",
     "atomic resumable setup and native encrypted upgrade recovery",
-    "self-contained offline Python and GnuPG runtime; DMG-only delivery"
+    "self-contained offline Python and GnuPG runtime; DMG-only delivery",
+    "offline MaiBot 1.3.18, native Reader/sender runtime and owner-scoped Mac onboarding"
   ],
   "included_prior_production_commit": "39454151f08d7c94b6feadcbec9a3517aa0c4b93"
 }

@@ -574,9 +574,11 @@ def main():
     p.add_argument("--node-bin", help="Path to Node.js >=22.13 binary")
     p.add_argument("--postgres-prefix", help="Path to PostgreSQL 16 prefix (e.g. /opt/homebrew/opt/postgresql@16)")
     p.add_argument("--stage-dir", help="Optional persistent directory to export dmg-stage (GroupDesk.app)")
-    p.add_argument("--python-runtime", required=True, help="Pinned standalone Python install_only archive")
-    p.add_argument("--gnupg-runtime", required=True, help="Private GnuPG build output with corresponding source")
-    p.add_argument("--portable-pg-libs", required=True, help="Checked macOS-targeted OpenSSL/Zstd build")
+    p.add_argument("--python-runtime", help="Pinned standalone Python install_only archive")
+    p.add_argument("--gnupg-runtime", help="Private GnuPG build output with corresponding source")
+    p.add_argument("--portable-pg-libs", help="Checked macOS-targeted OpenSSL/Zstd build")
+    p.add_argument("--base-runtime-app", help="Previously verified self-contained App; reuse public runtime only")
+    p.add_argument("--robot-runtime", required=True, help="Complete offline Mac robot runtime")
     p.add_argument("--runtime-lock", required=True, help="Reviewed runtime versions and SHA256 lock")
     p.add_argument("--dmg-only", action="store_true", help="Produce only the graphical Mac DMG")
     p.add_argument("--skip-dmg", action="store_true", help="Skip hdiutil .dmg creation (e.g. to sign/notarize app first)")
@@ -635,37 +637,58 @@ def main():
         if not (bundle / "dist/index.html").is_file():
             fail("Frontend build output dist/index.html missing")
 
-        # Bundle standalone Node binary and verify zero external non-system dylib dependencies.
-        dest_node = bundle / "runtime/node/bin/node"
-        dest_node.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(node_bin, dest_node)
-        dest_node.chmod(0o755)
-        node_ext = [d for d in otool_deps(dest_node) if not is_system_dep(d)]
-        if node_ext:
-            fail(f"Node binary has non-system dylib dependencies: {node_ext}")
-        run(["codesign", "--force", "--sign", "-", str(dest_node)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if a.base_runtime_app:
+            base = Path(a.base_runtime_app).resolve() / "Contents/Resources/bundle"
+            prior = json.loads((base / "RUNTIME-MANIFEST.json").read_text())
+            if not prior.get("offline_self_contained") or prior.get("private_data_included") is not False or prior["platform"] != "darwin/" + arch:
+                fail("A verified clean self-contained runtime App is required")
+            run(["codesign", "--verify", "--deep", "--strict", str(Path(a.base_runtime_app).resolve())])
+            shutil.copytree(base / "runtime", bundle / "runtime", symlinks=True)
+            node_ver, pg_ver = prior["node_version"], prior["postgres_version"]
+            python_version, gnupg_version = prior["python_version"], prior["gnupg_version"]
+            pg_macho_count = prior["postgres_relocated_macho_files"]
+        else:
+            # Bundle standalone Node binary and verify zero external non-system dylib dependencies.
+            dest_node = bundle / "runtime/node/bin/node"
+            dest_node.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(node_bin, dest_node)
+            dest_node.chmod(0o755)
+            node_ext = [d for d in otool_deps(dest_node) if not is_system_dep(d)]
+            if node_ext:
+                fail(f"Node binary has non-system dylib dependencies: {node_ext}")
+            run(["codesign", "--force", "--sign", "-", str(dest_node)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-        # Bundle relocatable PostgreSQL 16.
-        pg_macho_count = bundle_relocatable_postgres(pg_prefix, bundle / "runtime/postgres")
-        replace_portable_pg_libraries(Path(a.portable_pg_libs).resolve(), bundle / "runtime/postgres", lock)
+            # Bundle relocatable PostgreSQL 16.
+            pg_macho_count = bundle_relocatable_postgres(pg_prefix, bundle / "runtime/postgres")
+            replace_portable_pg_libraries(Path(a.portable_pg_libs).resolve(), bundle / "runtime/postgres", lock)
 
-        python_version = bundle_python(Path(a.python_runtime).resolve(), lock["python"]["sha256"], bundle / "runtime/python")
-        gnupg_version = bundle_gnupg(Path(a.gnupg_runtime).resolve(), bundle / "runtime/gnupg", lock)
+            python_version = bundle_python(Path(a.python_runtime).resolve(), lock["python"]["sha256"], bundle / "runtime/python")
+            gnupg_version = bundle_gnupg(Path(a.gnupg_runtime).resolve(), bundle / "runtime/gnupg", lock)
+            verify_runtime_minimum(bundle, lock["minimum_macos"])
+            bundle_distribution_sources(Path(a.python_runtime).resolve().parent, bundle, lock, pg_prefix)
+            shutil.copy2(a.runtime_lock, bundle / "runtime/RUNTIME-LOCK.json")
+            licenses = bundle / "runtime/licenses"
+            licenses.mkdir(exist_ok=True)
+            node_license = node_bin.parent.parent / "LICENSE"
+            if not node_license.is_file():
+                fail("Node runtime license missing")
+            shutil.copy2(node_license, licenses / "NODE-LICENSE.txt")
+            license_input = Path(a.python_runtime).resolve().parent / "licenses"
+            for item in [*lock["python_licenses"], lock["postgres_license"]]:
+                src = license_input / item["file"]
+                if sha256_file(src) != item["sha256"]:
+                    fail("Third-party license checksum mismatch")
+                shutil.copy2(src, licenses / item["file"])
+        robot_input = Path(a.robot_runtime).resolve()
+        robot_manifest = json.loads((robot_input / "ROBOT-MANIFEST.json").read_text())
+        if robot_manifest.get("platform") != "darwin/" + arch or robot_manifest.get("private_data_included") is not False or robot_manifest.get("runtime_download_required") is not False:
+            fail("Complete clean robot runtime required")
+        for line in (robot_input / "SHA256SUMS").read_text().splitlines():
+            expected, relative = line.split(None, 1)
+            if Path(relative).is_absolute() or ".." in Path(relative).parts or sha256_file(robot_input / relative) != expected:
+                fail("Robot runtime checksum mismatch")
+        shutil.copytree(robot_input, bundle / "runtime/robot")
         verify_runtime_minimum(bundle, lock["minimum_macos"])
-        bundle_distribution_sources(Path(a.python_runtime).resolve().parent, bundle, lock, pg_prefix)
-        shutil.copy2(a.runtime_lock, bundle / "runtime/RUNTIME-LOCK.json")
-        licenses = bundle / "runtime/licenses"
-        licenses.mkdir(exist_ok=True)
-        node_license = node_bin.parent.parent / "LICENSE"
-        if not node_license.is_file():
-            fail("Node runtime license missing")
-        shutil.copy2(node_license, licenses / "NODE-LICENSE.txt")
-        license_input = Path(a.python_runtime).resolve().parent / "licenses"
-        for item in [*lock["python_licenses"], lock["postgres_license"]]:
-            src = license_input / item["file"]
-            if sha256_file(src) != item["sha256"]:
-                fail("Third-party license checksum mismatch")
-            shutil.copy2(src, licenses / item["file"])
 
         # Write runtime manifest & top-level SHA256SUMS.
         runtime_manifest = {
@@ -676,6 +699,8 @@ def main():
             "macos_build_host": platform.mac_ver()[0],
             "docker_required": False,
             "offline_self_contained": True,
+            "robot_components_included": True,
+            "robot_runtime": robot_manifest,
             "python_version": python_version,
             "gnupg_version": gnupg_version,
             "runtime_lock": lock,
@@ -721,7 +746,7 @@ def main():
             "CFBundleName": "GroupDesk",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": "0.1.0",
-            "CFBundleVersion": a.version,
+            "CFBundleVersion": (lambda m: f"{int(m[1])%100*100+int(m[2])}.{int(m[3])}.{int(m[4])}" if m else "1")(re.search(r"(\d{4})(\d{2})(\d{2})-r(\d+)$", a.version)),
             "LSMinimumSystemVersion": lock["minimum_macos"],
             "NSHighResolutionCapable": True,
         }

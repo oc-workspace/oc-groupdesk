@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 BUNDLE = Path(__file__).resolve().parent.parent
 HOME = Path.home().resolve()
 SERVICES = ("interaction-worker", "worker", "app")
-ALLOWED = {"instance.json", "config", "data", "run", "logs", "restore-validation.json", "installation.json", "setup-intent.json"}
+ALLOWED = {"instance.json", "config", "data", "run", "logs", "restore-validation.json", "installation.json", "setup-intent.json", "robots", "native-robot-recovery"}
 KEEP = ["你的微信、微信聊天记录和另外安装的机器人程序",
         "电脑上原有的数据库、Docker、Python 和其他软件",
         "其他 GroupDesk 实例及其资料",
@@ -191,7 +191,7 @@ def app_info(app, root):
         fail("暂时无法确认 App 是否被其他安装使用，请稍后重试。")
     for line in processes.stdout.splitlines():
         fields = line.strip().split(None, 1)
-        if len(fields) == 2 and fields[0].isdigit() and int(fields[0]) not in known and any(str(BUNDLE / sub) in fields[1] for sub in ("runtime/node/bin/node", "runtime/postgres/bin/postgres")):
+        if len(fields) == 2 and fields[0].isdigit() and int(fields[0]) not in known and any(str(BUNDLE / sub) in fields[1] for sub in ("runtime/node/bin/node", "runtime/postgres/bin/postgres", "runtime/python/bin/python3", "integration/macos-robot/entry.py")):
             others.append("另一份仍在运行的 GroupDesk")
     return {"path": str(p), "removable": not others, "bytes": tree_bytes(p),
             "identity": [s.st_dev, s.st_ino],
@@ -203,7 +203,7 @@ def preview(target, app=None):
     if root.exists():
         root, meta, runtime, identity = binding(root)
         agent = agent_info(root, meta["project"])
-        sizes = {name: tree_bytes(root / name) for name in ("data/postgres", "data/files", "config", "logs", "run")}
+        sizes = {name: tree_bytes(root / name) for name in ("data/postgres", "data/files", "config", "logs", "run", "robots", "native-robot-recovery")}
         instance = {"present": True, "identity": list(identity), "project": meta["project"],
                     "marker": digest(meta), "runtime": digest(runtime)}
     else:
@@ -216,7 +216,8 @@ def preview(target, app=None):
             "data_effects": ["本机 GroupDesk 数据库：机器人、群配置、话题、人设、账号和任务记录",
                              "导入到 GroupDesk 的聊天素材、知识库文件和其他上传资料",
                              "保存在此实例的 API Key、密码和连接配置",
-                             "此实例的日志和临时运行记录"]}
+                             "此实例的日志和临时运行记录",
+                             "本App安装的MaiBot、读取器和桥接的专属配置、密钥与数据（不删除原微信）"]}
 
 def process_command(pid, environment=False):
     args = ["/bin/ps", "eww" if environment else "-ww", "-p", str(pid), "-o", "command="]
@@ -256,6 +257,8 @@ def validated_pids(root):
         if len(rows) < 2 or rows[1] != str(root / "data/postgres") or str(BUNDLE / "runtime/postgres/bin/postgres") not in process_command(pg):
             fail("数据库进程不属于这份资料，已停止卸载。")
         found.append(pg)
+    if (root / "robots").exists():
+        found.extend(management().native_robot_pids(root))
     return found
 
 def management():
@@ -278,6 +281,8 @@ def stop_instance(root, meta):
                 fail("尚未成功关闭自动启动项，请稍后重试；资料没有删除。")
         Path(agent["path"]).unlink()
     m = management()
+    if (root / "robots").exists():
+        m.stop_native_robots(root)
     i = m.Instance(root)
     for svc in SERVICES:
         i.stop_node_service(svc)

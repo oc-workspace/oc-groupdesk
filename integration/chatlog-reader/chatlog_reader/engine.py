@@ -158,6 +158,8 @@ class Engine:
                 continue
             configured = next(g for g in self.config['groups'] if g['chat_id'] == group['chat_id'])
             native_id = configured.get('native_id')
+            if self.config.get('require_unique_group_names') and names.get(configured['name'],set()) != {native_id}:
+                raise RuntimeError('group_name_changed_or_ambiguous')
             matches = {native_id} if native_id and native_id in identifiers else names.get(group['name'], set())
             if len(matches) != 1:
                 raise RuntimeError('group_mapping_ambiguous')

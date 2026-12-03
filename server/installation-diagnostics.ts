@@ -13,7 +13,7 @@ export async function installationSummary(id:string){
  const p=(await controlPool.query('SELECT reading_mode,reported_method,reported_source,reported_at FROM managed_bot_installation_preferences WHERE bot_id=$1',[id])).rows[0];
  return {reading_mode:p?.reading_mode||'auto',reported_method:p?.reported_method||'unknown',reported_source:p?.reported_source||null,reported_at:p?.reported_at||null,report_count:(await controlPool.query('SELECT count(*)::int n FROM managed_bot_installation_events WHERE bot_id=$1',[id])).rows[0].n};
 }
-async function saveReports(id:string,events:InstallationReport[],source:'owner_upload'|'paired_device'|'site',actor:string,db:any){
+export async function saveReports(id:string,events:InstallationReport[],source:'owner_upload'|'paired_device'|'site',actor:string,db:any){
  if(events.some(event=>event.used_method!=='unknown')){
   const authorized=(await db.query('SELECT 1 FROM managed_bot_onboarding f JOIN managed_bots b ON b.id=f.bot_id WHERE b.id=$1 AND f.requested_wechat_id=b.wechat_id AND f.account_confirmed_at IS NOT NULL AND f.account_confirmed_by=b.owner_user_id AND f.reader_authorized_at IS NOT NULL AND f.reader_authorized_by=b.owner_user_id',[id])).rowCount;
   requireCondition(authorized,409,'请先在第2步确认登录和读取授权，再提交实际读取成功报告');

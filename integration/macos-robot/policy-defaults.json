@@ -1,0 +1,30 @@
+{
+  "timezone": "Asia/Shanghai",
+  "debounce_seconds": 1,
+  "after_turn_seconds": 2,
+  "daily_replies": 300,
+  "passive_interval": 30,
+  "passive_hourly": 20,
+  "busy_messages_per_minute": 60,
+  "daily_tokens": 200000,
+  "soft_budget_ratio": 0.8,
+  "input_chars": 4000,
+  "queue_ttl_seconds": 420,
+  "merge_window_seconds": 4,
+  "queue_limit": 50,
+  "user_interval": 3,
+  "context_age_seconds": 300,
+  "context_messages": 16,
+  "context_chars": 8000,
+  "task_calls_per_turn": {
+    "planner": 3,
+    "replyer": 2,
+    "fast_model": 2,
+    "utils": 2
+  },
+  "max_request_bytes": 64000,
+  "calls_per_minute": 15,
+  "calls_per_turn": 6,
+  "group_priority_topics": {},
+  "group_food_rules": {}
+}
