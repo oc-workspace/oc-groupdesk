@@ -592,14 +592,14 @@ def initialize(a):
         fail("Administrator password requires 16+ characters")
 
     root.parent.mkdir(parents=True, exist_ok=True)
-    root.mkdir(mode=0o700)
-    root.chmod(0o700)
-    config = root / "config"
+    work = Path(tempfile.mkdtemp(prefix="." + root.name + ".install-", dir=root.parent))
+    json_write(work / "setup-intent.json", {"format": 1, "mode": "macos-native-setup", "target": str(root), "phase": "preparing"})
+    config = work / "config"
     config.mkdir(mode=0o700)
-    (root / "data/files").mkdir(parents=True, mode=0o700)
-    (root / "data/postgres").mkdir(mode=0o700)
-    (root / "run").mkdir(mode=0o700)
-    (root / "logs").mkdir(mode=0o700)
+    (work / "data/files").mkdir(parents=True, mode=0o700)
+    (work / "data/postgres").mkdir(mode=0o700)
+    (work / "run").mkdir(mode=0o700)
+    (work / "logs").mkdir(mode=0o700)
 
     pgpass = secrets.token_hex(32)
     env_write(
@@ -631,7 +631,7 @@ def initialize(a):
         },
     )
     json_write(
-        root / "instance.json",
+        work / "instance.json",
         {
             "format": 1,
             "mode": "macos-native",
@@ -642,6 +642,15 @@ def initialize(a):
             "pg_port": pg_port,
         },
     )
+    json_write(work / "installation.json", {"format": 1, "target": str(root), "phase": "configured", "installed_version": None})
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("gd_install_stage", BUNDLE / "distribution/macos-setup.py")
+    setup = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(setup)
+    setup.seal_stage(work, root)
+    if root.exists():
+        fail("Installation target appeared; existing data was not replaced")
+    os.rename(work, root)
     register_native_instance(root)
     print(f"Private configuration saved: {root}")
     print(f"App endpoint: {origin_str} (private PostgreSQL on 127.0.0.1:{pg_port})")
@@ -655,16 +664,28 @@ def up(a):
         fail("Workers cannot be enabled in an isolated instance")
     i.pg_start()
     if i.sql("postgres", "SELECT count(*) FROM pg_database WHERE datname='groupdesk'") == "0":
+        journal_path = i.root / "installation.json"
+        journal = json.loads(journal_path.read_text()) if journal_path.exists() else {}
+        if journal.get("target") != str(i.root) or journal.get("phase") != "configured" or journal.get("installed_version") is not None:
+            fail("Existing site database is missing. No empty replacement was created; use the App to inspect or restore a backup.")
+        if i.sql("postgres", "SELECT count(*) FROM pg_database WHERE NOT datistemplate AND datname<>'postgres'") != "0":
+            fail("Other business databases exist without their control database. Restore instead of resetting.")
         password = urlsplit(i.appenv["DATABASE_URL"]).password
         if not re.fullmatch(r"[a-f0-9]{64}", password or ""):
             fail("Unexpected initial database password")
-        sql = f"CREATE ROLE groupdesk LOGIN SUPERUSER PASSWORD '{password}';CREATE DATABASE groupdesk OWNER groupdesk;\n".encode()
+        role_verb = "CREATE ROLE" if i.sql("postgres", "SELECT count(*) FROM pg_roles WHERE rolname='groupdesk'") == "0" else "ALTER ROLE"
+        sql = f"{role_verb} groupdesk LOGIN SUPERUSER PASSWORD '{password}';CREATE DATABASE groupdesk OWNER groupdesk;\n".encode()
         i.sql_stdin("postgres", sql)
     app_pid = i.start_node_service("app", "server/index.ts")
     i.wait_health(app_pid)
     if a.workers:
         i.start_node_service("worker", "server/worker.ts")
         i.start_node_service("interaction-worker", "server/interactions/templates.ts")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("gd_install_ready", BUNDLE / "distribution/macos-setup.py")
+    setup = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(setup)
+    setup.record_ready(i.root)
     print(f"Healthy: {i.appenv['PUBLIC_ORIGIN']} ; workers {'enabled' if a.workers else 'not started'}")
 
 

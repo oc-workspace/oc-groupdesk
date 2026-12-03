@@ -352,6 +352,7 @@ APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUNDLE_DIR="$APP_DIR/Resources/bundle"
 MANAGE="$BUNDLE_DIR/distribution/manage-macos.py"
 CLEANUP="$BUNDLE_DIR/distribution/macos-cleanup.py"
+SETUP="$BUNDLE_DIR/distribution/macos-setup.py"
 TARGET="$HOME/Library/Application Support/GroupDesk/default"
 
 find_python3() {
@@ -427,26 +428,8 @@ case "$CHOICE" in
   *) exit 0 ;;
 esac
 
-if [[ ! -f "$TARGET/instance.json" ]]; then
-  SETUP_CMD="clear; echo '=== GroupDesk macOS 原生实例首次初始化 ==='; echo '实例目录: $TARGET'; echo ''; if '$PY' '$MANAGE' init --target '$TARGET' --project gd-macos --port 3110 && '$PY' '$MANAGE' up --target '$TARGET' && '$PY' '$MANAGE' open --target '$TARGET'; then echo ''; echo '初始化并启动成功！可关闭此窗口，服务将在后台持续运行。再次双击 GroupDesk.app 可打开网页或停止服务。'; else echo ''; echo '初始化或启动未完成，请查看上方错误信息后重新双击 GroupDesk.app 重试。'; fi"
-  run_in_terminal "$SETUP_CMD"
-  exit 0
-fi
+exec "$PY" "$SETUP" gui --target "$TARGET"
 
-STATUS_JSON="$("$PY" "$MANAGE" status --target "$TARGET" --json 2>/dev/null || true)"
-IS_HEALTHY="$("$PY" -c 'import json,sys; d=json.loads(sys.argv[1]) if sys.argv[1] else {}; print("1" if d.get("health") else "0")' "$STATUS_JSON" 2>/dev/null || echo "0")"
-ORIGIN="$("$PY" -c 'import json,sys; d=json.loads(sys.argv[1]) if sys.argv[1] else {}; print(d.get("origin","http://localhost:3110"))' "$STATUS_JSON" 2>/dev/null || echo "http://localhost:3110")"
-
-if [[ "$IS_HEALTHY" == "1" ]]; then
-  open "$ORIGIN"
-  exit 0
-fi
-
-if ! ERR="$("$PY" "$MANAGE" up --target "$TARGET" 2>&1)"; then
-  show_alert "GroupDesk 启动失败" "$ERR"
-  exit 1
-fi
-open "$ORIGIN"
 '''
 
 

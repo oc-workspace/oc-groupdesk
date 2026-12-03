@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 BUNDLE = Path(__file__).resolve().parent.parent
 HOME = Path.home().resolve()
 SERVICES = ("interaction-worker", "worker", "app")
-ALLOWED = {"instance.json", "config", "data", "run", "logs", "restore-validation.json"}
+ALLOWED = {"instance.json", "config", "data", "run", "logs", "restore-validation.json", "installation.json", "setup-intent.json"}
 KEEP = ["你的微信、微信聊天记录和另外安装的机器人程序",
         "电脑上原有的数据库、Docker、Python 和其他软件",
         "其他 GroupDesk 实例及其资料",
