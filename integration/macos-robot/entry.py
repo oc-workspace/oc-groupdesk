@@ -7,6 +7,7 @@ for path in [runtime/'site-packages',BUNDLE/'integration/macos-robot/runtime/lim
     sys.path.insert(0,str(path))
 os.environ['PYTHONPATH']=os.pathsep.join(str(p) for p in [BUNDLE/'integration/macos-robot/runtime/limits',BUNDLE/'integration/chatlog-reader',runtime/'site-packages'])
 os.environ['PYTHONNOUSERSITE']='1';os.environ['PYTHONSAFEPATH']='1'
+os.environ['PYTHONDONTWRITEBYTECODE']='1';sys.dont_write_bytecode=True
 parser=argparse.ArgumentParser();parser.add_argument('mode',choices=['init','maibot','bridge','reader','keeper']);parser.add_argument('--directory',required=True);args,extra=parser.parse_known_args()
 root=Path(args.directory).resolve();os.environ['MAIBOT_INSTANCE_DIR']=str(root/'maibot');os.environ['CHATLOG_KEEPER_DATA_DIR']=str(root/'reader/keeper-private')
 if args.mode=='init':

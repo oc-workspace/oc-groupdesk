@@ -41,6 +41,25 @@ class NativeIsolation(unittest.TestCase):
   runtime=self.base/'runtime';(runtime/'bin').mkdir(parents=True);(runtime/'ROBOT-MANIFEST.json').touch();(runtime/'bin/wechat-gui-sender').touch();bundle=self.base/'bundle';(bundle/'runtime/python/bin').mkdir(parents=True);(bundle/'runtime/python/bin/python3').touch()
   with patch.object(m,'ROBOT_RUNTIME',runtime),patch.object(m,'BUNDLE',bundle),patch.object(m.platform,'system',return_value='Darwin'),patch.object(m.platform,'machine',return_value='arm64'):
    self.assertRaises(m.SetupError,m.prepare,target,{'bot_id':self.bot,'instance_id':str(uuid.uuid4())})
+ def test_entry_protects_signed_resources_in_spawned_python_workers(self):
+  import subprocess,sys
+  script="""
+import os,sys,types,subprocess,runpy
+from pathlib import Path
+entry,base=sys.argv[1:];base=Path(base);module=base/'worker_module.py';module.write_text('value=1')
+def main(args):
+ assert os.environ.get('PYTHONDONTWRITEBYTECODE')=='1'
+ child="import importlib.util,sys; s=importlib.util.spec_from_file_location('worker_module',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)"
+ subprocess.run([sys.executable,'-c',child,str(module)],check=True)
+ assert not (base/'__pycache__').exists(),'child worker modified signed resources'
+ return 0
+for name in ['src','src.cli','src.cli.tool']:sys.modules[name]=types.ModuleType(name)
+sys.modules['src.cli.tool'].main=main
+sys.argv=[entry,'init','--directory',str(base/'robot')]
+runpy.run_path(entry,run_name='__main__')
+"""
+  env=os.environ.copy();env.pop('PYTHONDONTWRITEBYTECODE',None)
+  subprocess.run([sys.executable,'-I','-B','-c',script,str(ROOT/'integration/macos-robot/entry.py'),str(self.base)],env=env,check=True,capture_output=True)
  def sender(self):
   path=self.site/'sender';path.mkdir();m.write(path/'native.json',{'bot_id':self.bot,'groups':[{'name':'Synthetic group','chat_id':1}],'data_root':str(self.site/'wechat'),'account':'synthetic_account'})
   return transport.NativeSender(path)
