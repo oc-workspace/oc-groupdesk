@@ -351,6 +351,7 @@ set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUNDLE_DIR="$APP_DIR/Resources/bundle"
 MANAGE="$BUNDLE_DIR/distribution/manage-macos.py"
+CLEANUP="$BUNDLE_DIR/distribution/macos-cleanup.py"
 TARGET="$HOME/Library/Application Support/GroupDesk/default"
 
 find_python3() {
@@ -395,6 +396,37 @@ if [[ -z "$PY" ]]; then
   exit 1
 fi
 
+
+CHOICE="$(osascript - <<'APPLESCRIPT' 2>/dev/null || true
+set answer to choose from list {"启动或打开 GroupDesk", "停止 GroupDesk", "查看运行记录", "卸载与清理"} with title "GroupDesk · 本机控制台" with prompt "启动使用，或选择“卸载与清理”查看处理范围。现在不会删除资料。" OK button name "继续" cancel button name "关闭" default items {"启动或打开 GroupDesk"}
+if answer is false then return ""
+return item 1 of answer
+APPLESCRIPT
+)"
+case "$CHOICE" in
+  "卸载与清理")
+    exec "$PY" "$CLEANUP" gui --target "$TARGET" --app "$APP_DIR/.."
+    ;;
+  "停止 GroupDesk")
+    if [[ -f "$TARGET/instance.json" ]]; then
+      "$PY" "$MANAGE" down --target "$TARGET"
+    fi
+    osascript -e 'display dialog "GroupDesk 已停止。资料仍保留；需要时可再次打开 App。" with title "GroupDesk" buttons {"关闭"}'
+    exit 0
+    ;;
+  "查看运行记录")
+    if [[ -f "$TARGET/instance.json" ]]; then
+      printf -v LOG_CMD '%q ' "$PY" "$MANAGE" logs --target "$TARGET" --lines 100
+      run_in_terminal "$LOG_CMD"
+    else
+      show_alert "还没有运行记录" "这份 GroupDesk 尚未完成首次设置。"
+    fi
+    exit 0
+    ;;
+  "启动或打开 GroupDesk") ;;
+  *) exit 0 ;;
+esac
+
 if [[ ! -f "$TARGET/instance.json" ]]; then
   SETUP_CMD="clear; echo '=== GroupDesk macOS 原生实例首次初始化 ==='; echo '实例目录: $TARGET'; echo ''; if '$PY' '$MANAGE' init --target '$TARGET' --project gd-macos --port 3110 && '$PY' '$MANAGE' up --target '$TARGET' && '$PY' '$MANAGE' open --target '$TARGET'; then echo ''; echo '初始化并启动成功！可关闭此窗口，服务将在后台持续运行。再次双击 GroupDesk.app 可打开网页或停止服务。'; else echo ''; echo '初始化或启动未完成，请查看上方错误信息后重新双击 GroupDesk.app 重试。'; fi"
   run_in_terminal "$SETUP_CMD"
@@ -406,26 +438,7 @@ IS_HEALTHY="$("$PY" -c 'import json,sys; d=json.loads(sys.argv[1]) if sys.argv[1
 ORIGIN="$("$PY" -c 'import json,sys; d=json.loads(sys.argv[1]) if sys.argv[1] else {}; print(d.get("origin","http://localhost:3110"))' "$STATUS_JSON" 2>/dev/null || echo "http://localhost:3110")"
 
 if [[ "$IS_HEALTHY" == "1" ]]; then
-  CHOICE="$(osascript - "$ORIGIN" "$TARGET" <<'APPLESCRIPT' 2>/dev/null || true
-on run argv
-  set msg to "GroupDesk 正在本机运行：" & return & (item 1 of argv) & return & return & "实例目录：" & (item 2 of argv)
-  return button returned of (display dialog msg with title "GroupDesk" buttons {"停止服务", "查看日志", "打开网页"} default button "打开网页")
-end run
-APPLESCRIPT
-)"
-  case "$CHOICE" in
-    "打开网页")
-      open "$ORIGIN"
-      ;;
-    "停止服务")
-      "$PY" "$MANAGE" down --target "$TARGET"
-      osascript -e 'display notification "GroupDesk 服务及私有 PostgreSQL 已停止" with title "GroupDesk"'
-      ;;
-    "查看日志")
-      LOG_CMD="'$PY' '$MANAGE' logs --target '$TARGET' --lines 100"
-      run_in_terminal "$LOG_CMD"
-      ;;
-  esac
+  open "$ORIGIN"
   exit 0
 fi
 

@@ -39,7 +39,7 @@ class Safety(unittest.TestCase):
    pw=Path(temp)/'admin.pw';pw.write_text('synthetic-admin-pass-2026\n');pw.chmod(0o600)
    target=Path(temp)/'nested/Application Support/GroupDesk/default'
    args=argparse.Namespace(target=str(target),project='gd-macos',port=3110,pg_port=55432,origin=None,admin='admin',admin_password_file=str(pw),isolated=False,node_bin=None,postgres_bin=None)
-   with mock.patch.object(manage_macos,'find_node',return_value=(Path('/bin/true'),'v24.22.3')),mock.patch.object(manage_macos,'find_postgres',return_value={'bin':Path('/bin')}),mock.patch.object(manage_macos,'port_available',return_value=True),mock.patch.object(manage_macos,'pick_pg_port',return_value=55432):
+   with mock.patch.object(manage_macos,'find_node',return_value=(Path('/bin/true'),'v24.22.3')),mock.patch.object(manage_macos,'find_postgres',return_value={'bin':Path('/bin')}),mock.patch.object(manage_macos,'port_available',return_value=True),mock.patch.object(manage_macos,'pick_pg_port',return_value=55432),mock.patch.object(manage_macos,'register_native_instance'):
     manage_macos.initialize(args)
     self.assertTrue((target/'instance.json').is_file())
     self.assertEqual(target.stat().st_mode&0o777,0o700)

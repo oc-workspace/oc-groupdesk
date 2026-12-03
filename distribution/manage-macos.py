@@ -537,6 +537,16 @@ class Instance:
         fail(f"Application is not healthy; inspect {self.log_file('app')}")
 
 
+
+def register_native_instance(root):
+    import importlib.util
+    path = BUNDLE / "distribution/macos-cleanup.py"
+    spec = importlib.util.spec_from_file_location("gd_native_cleanup", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.register_instance(root, BUNDLE)
+
+
 def initialize(a):
     find_node(a.node_bin)
     find_postgres(a.postgres_bin)
@@ -630,6 +640,7 @@ def initialize(a):
             "pg_port": pg_port,
         },
     )
+    register_native_instance(root)
     print(f"Private configuration saved: {root}")
     print(f"App endpoint: {origin_str} (private PostgreSQL on 127.0.0.1:{pg_port})")
     print("No AI key, OAuth identity or WeChat data was imported. Next: up")
@@ -637,6 +648,7 @@ def initialize(a):
 
 def up(a):
     i = Instance(a.target, a.node_bin, a.postgres_bin)
+    register_native_instance(i.root)
     if a.workers and i.meta["isolated"]:
         fail("Workers cannot be enabled in an isolated instance")
     i.pg_start()
