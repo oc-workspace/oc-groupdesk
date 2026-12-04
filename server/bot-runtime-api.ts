@@ -1,3 +1,4 @@
+import {nativeAccountSessionSchema} from '../shared/native-account-session.js';
 import type express from 'express';
 import {z} from 'zod';
 import {controlPool,controlTransaction,audit} from './db.js';
@@ -41,7 +42,7 @@ export function registerBotRuntime(app:express.Express){
   res.json({contract:1,bot_id:b.id,wechat_id:b.wechat_id,state:b.state,revision:b.revision,activation_generation:b.activation_generation,enabled:b.state==='active',identity_bound:!!b.account_fingerprint});
  });
  app.post('/api/runtime/bot-heartbeat',async(req,res)=>{
-  const body=z.object({contract:z.literal(1),bot_id:z.uuid(),instance_id:z.uuid(),account_fingerprint:z.string().regex(/^[a-f0-9]{64}$/),revision:z.number().int().positive(),wechat_connected:z.boolean(),reader_connected:z.boolean(),maibot_connected:z.boolean(),sender_queue_depth:z.number().int().min(0).max(10000),active_turns:z.number().int().min(0).max(10000),send_inflight:z.boolean(),stopped:z.boolean(),cutover_generation:z.number().int().min(0),local_ready:z.boolean()}).strict().parse(req.body);
+  const body=z.object({contract:z.literal(1),bot_id:z.uuid(),instance_id:z.uuid(),account_fingerprint:z.string().regex(/^[a-f0-9]{64}$/),revision:z.number().int().positive(),wechat_connected:z.boolean(),reader_connected:z.boolean(),maibot_connected:z.boolean(),sender_queue_depth:z.number().int().min(0).max(10000),active_turns:z.number().int().min(0).max(10000),send_inflight:z.boolean(),stopped:z.boolean(),cutover_generation:z.number().int().min(0),local_ready:z.boolean(),account_session:nativeAccountSessionSchema.optional()}).strict().parse(req.body);
   requireCondition(body.bot_id===req.botId,403,'接入凭据不属于此机器人');
   await controlTransaction(async db=>{
    await db.query('SELECT pg_advisory_xact_lock(78511966)');

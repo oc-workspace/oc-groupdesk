@@ -74,6 +74,7 @@ def prepare(root,payload):
         if old['instance_id']!=payload['instance_id']:raise SetupError('runtime_identity_mismatch')
         return {'status':'prepared','maibot':True,'reader':True,'bridge':True,'online':False,'existing_configuration_retained':True}
     if old['instance_id']!=payload['instance_id']:raise SetupError('runtime_identity_mismatch')
+    if read(ROBOT_RUNTIME/'ROBOT-MANIFEST.json').get('native_account_guard_contract')!=1:raise SetupError('incomplete_robot_package')
     device_consent(root,payload)
     for relative in ['maibot','reader/state','reader/secrets','reader/client','reader/keeper-private','bridge','limits','logs','run']:
         private_directory(root/relative)
@@ -141,6 +142,8 @@ def probe(root,payload):
             return {'status':'select_account','accounts':[{'id':p.name,'label':p.name} for p in accounts]}
         selected=accounts[0].name
     if selected not in [p.name for p in accounts] or previous and selected!=previous:raise SetupError('account_selection_mismatch')
+    from account_session import inspect
+    if inspect({**cfg,'data_root':str(Path(data).resolve()),'account':selected}).get('state')!='original_account':raise SetupError('account_selection_mismatch')
     w,load,save=encrypted_cache(root,selected)
     dbs=w.find_msg_databases(Path(data)/selected)
     if not dbs:raise SetupError('wechat_messages_unavailable')
@@ -192,52 +195,86 @@ def configure(root,payload):
     return {'status':'configured','groups':groups,'account_fingerprint':cfg['account_fingerprint'],'online':False}
 def start(root,payload):
     if payload.get('reading_authorized') is not True or payload.get('license_accepted') is not True:raise SetupError('authorization_required')
+    if read(ROBOT_RUNTIME/'ROBOT-MANIFEST.json').get('native_account_guard_contract')!=1:raise SetupError('incomplete_robot_package')
     device_consent(root,payload,reading=True)
     cfg=read(root/'native.json')
     if not cfg.get('groups'):raise SetupError('group_allowlist_required')
     generation=root/'configuration.json'
     if not generation.exists() or any(hashlib.sha256((root/name).read_bytes()).hexdigest()!=value for name,value in read(generation)['files'].items()):raise SetupError('connection_configuration_pending')
-    env={**os.environ,**read(root/'process-env.json'),'MAIBOT_INSTANCE_DIR':str(root/'maibot'),'CHATLOG_KEEPER_DATA_DIR':str(root/'reader/keeper-private')}
-    resource=ROBOT_RUNTIME/'site-packages/src/_resources'
-    agreement={name:hashlib.md5((resource/file).read_text().encode()).hexdigest() for name,file in [('EULA_AGREE','EULA.md'),('PRIVACY_AGREE','PRIVACY.md')]}
-    env.update(agreement)
-    env['NO_PROXY']=','.join(filter(None,[env.get('NO_PROXY',''),'127.0.0.1','localhost','::1']))
-    write(root/'agreements.json',{'accepted_at':time.time(),'hashes':agreement})
-    for key in ['PYTHONPATH','PYTHONHOME']:env.pop(key,None)
-    for mode in ['reader','maibot','bridge']:
-        record=root/'run'/(mode+'.json')
-        if record.exists() and owned_process(root,mode,read(record).get('pid')):continue
-        fd=os.open(root/'logs'/(mode+'.log'),os.O_CREAT|os.O_APPEND|os.O_WRONLY,0o600)
-        try:p=subprocess.Popen([sys.executable,'-I','-B',str(BUNDLE/'integration/macos-robot/entry.py'),mode,'--directory',str(root)],env=env,cwd=root,stdin=subprocess.DEVNULL,stdout=fd,stderr=fd,start_new_session=True)
-        finally:os.close(fd)
-        write(record,{'pid':p.pid,'mode':mode,'started_at':time.time()})
+    env=runtime_environment(root,accept=True)
+    write(root/'run-intent.json',{'enabled':True})
+    for mode in ['reader','bridge']:start_component(root,mode,env)
     deadline=time.monotonic()+50
     while time.monotonic()<deadline:
-        if not owned_process(root,'maibot',read(root/'run/maibot.json')['pid']):break
+        from account_session import lease
+        state=lease(root,cfg)
+        if state.get('state')=='paused' and state.get('reason') not in {'checking_account'}:break
         try:
             with socket.create_connection(('127.0.0.1',cfg['ports']['ws']),timeout=.4):break
         except OSError:time.sleep(.5)
     return status(root)
+
+def runtime_environment(root,accept=False):
+    env={**os.environ,**read(root/'process-env.json'),'MAIBOT_INSTANCE_DIR':str(root/'maibot'),'CHATLOG_KEEPER_DATA_DIR':str(root/'reader/keeper-private')}
+    resource=ROBOT_RUNTIME/'site-packages/src/_resources'
+    agreement={name:hashlib.md5((resource/file).read_text().encode()).hexdigest() for name,file in [('EULA_AGREE','EULA.md'),('PRIVACY_AGREE','PRIVACY.md')]}
+    if accept:write(root/'agreements.json',{'accepted_at':time.time(),'hashes':agreement})
+    elif not (root/'agreements.json').is_file() or read(root/'agreements.json').get('hashes')!=agreement:raise SetupError('license_confirmation_required')
+    env.update(agreement);env['PYTHONDONTWRITEBYTECODE']='1'
+    env['NO_PROXY']=','.join(filter(None,[env.get('NO_PROXY',''),'127.0.0.1','localhost','::1']))
+    for key in ['PYTHONPATH','PYTHONHOME']:env.pop(key,None)
+    return env
+
+def start_component(root,mode,env):
+    lock=os.open(root/'run'/('.'+mode+'.lock'),os.O_CREAT|os.O_RDWR,0o600)
+    try:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        record=root/'run'/(mode+'.json')
+        if record.exists() and owned_process(root,mode,read(record).get('pid')):return
+        fd=os.open(root/'logs'/(mode+'.log'),os.O_CREAT|os.O_APPEND|os.O_WRONLY,0o600)
+        try:p=subprocess.Popen([sys.executable,'-I','-B',str(BUNDLE/'integration/macos-robot/entry.py'),mode,'--directory',str(root)],env=env,cwd=root,stdin=subprocess.DEVNULL,stdout=fd,stderr=fd,start_new_session=True)
+        finally:os.close(fd)
+        write(record,{'pid':p.pid,'mode':mode,'started_at':time.time()})
+    finally:os.close(lock)
+
+def stop_component(root,mode):
+    folder=root/'run'
+    if not folder.is_dir():return
+    lock=os.open(folder/('.'+mode+'.lock'),os.O_CREAT|os.O_RDWR,0o600)
+    try:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        path=folder/(mode+'.json')
+        if not path.exists():return
+        pid=read(path).get('pid')
+        if owned_process(root,mode,pid):
+            os.killpg(pid,signal.SIGTERM);deadline=time.monotonic()+20
+            while owned_process(root,mode,pid) and time.monotonic()<deadline:time.sleep(.2)
+            if owned_process(root,mode,pid):raise SetupError('component_stop_pending')
+        path.unlink(missing_ok=True)
+    finally:os.close(lock)
+
+def resume_model(root):
+    if read(root/'run-intent.json').get('enabled') is not True:return
+    from account_session import confirmed
+    if not confirmed(root,read(root/'native.json')):return
+    start_component(root,'maibot',runtime_environment(root))
+
 def owned_process(root,mode,pid):
     if not isinstance(pid,int) or pid<=1:return False
     p=subprocess.run(['/bin/ps','-ww','-p',str(pid),'-o','command='],capture_output=True,text=True)
     return p.returncode==0 and str(BUNDLE/'integration/macos-robot/entry.py') in p.stdout and p.stdout.rstrip().endswith(mode+' --directory '+str(root))
 def stop(root):
-    for mode in ['bridge','maibot','reader']:
-        path=root/'run'/(mode+'.json')
-        if not path.exists():continue
-        pid=read(path).get('pid')
-        if owned_process(root,mode,pid):
-            os.killpg(pid,signal.SIGTERM)
-            deadline=time.monotonic()+20
-            while owned_process(root,mode,pid) and time.monotonic()<deadline:time.sleep(.2)
-            if owned_process(root,mode,pid):raise SetupError('component_stop_pending')
-        path.unlink(missing_ok=True)
+    write(root/'run-intent.json',{'enabled':False})
+    for mode in ['bridge','reader','maibot']:stop_component(root,mode)
     return {'status':'stopped','data_retained':True}
 def status(root):
     result={'status':'not_prepared','online':False,'components':{},'wechat':wechat_metadata()}
     if not root.exists():return result
     result['status']=read(root/'native-installation.json')['status']
+    try:
+        from account_session import lease
+        result['account_session']=lease(root,read(root/'native.json'))
+    except Exception:result['account_session']={'state':'checking','reason':'monitor_waiting','ready':False}
     for mode in ['reader','maibot','bridge']:
         p=root/'run'/(mode+'.json');result['components'][mode]=p.exists() and owned_process(root,mode,read(p).get('pid'))
     health=root/'bridge/health.json'
@@ -245,10 +282,10 @@ def status(root):
         h=read(health);fresh=0<=time.time()-h.get('updated_at',0)<45
         result['connected']=fresh and h.get('connected') is True
         result['reader_connected']=fresh and h.get('reader',{}).get('connected') is True
-        result['online']=bool(result['connected'] and result['reader_connected'] and all(result['components'].values()))
+        result['online']=bool(result['connected'] and result['reader_connected'] and result.get('account_session',{}).get('ready') and all(result['components'].values()))
     return result
 def main():
-    p=argparse.ArgumentParser();p.add_argument('action',choices=['prepare','probe','configure','start','stop','status','login','permissions']);p.add_argument('--instance',required=True);p.add_argument('--bot',required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('action',choices=['prepare','probe','configure','start','stop','status','login','permissions','review-send']);p.add_argument('--instance',required=True);p.add_argument('--bot',required=True);a=p.parse_args()
     root=target(a.instance,a.bot)
     if a.action=='status':print(json.dumps(status(root)));return
     payload=json.loads(sys.stdin.read(262145) or '{}')
@@ -261,6 +298,18 @@ def main():
         elif a.action=='configure':result=configure(root,payload)
         elif a.action=='start':result=start(root,payload)
         elif a.action=='stop':result=stop(root)
+        elif a.action=='review-send':
+            if payload.get('reading_authorized') is not True:raise SetupError('reading_authorization_required')
+            from account_session import inspect
+            if inspect(read(root/'native.json')).get('state')!='original_account':raise SetupError('account_selection_mismatch')
+            device_consent(root,payload,reading=True)
+            folder=private_directory(root/'send-state');review_lock=os.open(folder/'send.lock',os.O_CREAT|os.O_RDWR,0o600)
+            try:
+                try:fcntl.flock(review_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except BlockingIOError:raise SetupError('send_in_progress')
+                (root/'sender-attention.json').unlink(missing_ok=True)
+            finally:os.close(review_lock)
+            result={'status':'reviewed','old_delivery_records_retained':True}
         elif a.action=='login':
             subprocess.run(['/usr/bin/open','-b','com.tencent.xinWeChat'],check=True);result={'status':'please_login_on_device'}
         else:

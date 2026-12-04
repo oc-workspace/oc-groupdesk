@@ -643,7 +643,7 @@ def main():
             if not prior.get("offline_self_contained") or prior.get("private_data_included") is not False or prior["platform"] != "darwin/" + arch:
                 fail("A verified clean self-contained runtime App is required")
             run(["codesign", "--verify", "--deep", "--strict", str(Path(a.base_runtime_app).resolve())])
-            shutil.copytree(base / "runtime", bundle / "runtime", symlinks=True)
+            shutil.copytree(base / "runtime", bundle / "runtime", symlinks=True, ignore=lambda folder,names: {"robot"} if Path(folder)==base / "runtime" else set())
             node_ver, pg_ver = prior["node_version"], prior["postgres_version"]
             python_version, gnupg_version = prior["python_version"], prior["gnupg_version"]
             pg_macho_count = prior["postgres_relocated_macho_files"]
@@ -681,7 +681,7 @@ def main():
                 shutil.copy2(src, licenses / item["file"])
         robot_input = Path(a.robot_runtime).resolve()
         robot_manifest = json.loads((robot_input / "ROBOT-MANIFEST.json").read_text())
-        if robot_manifest.get("platform") != "darwin/" + arch or robot_manifest.get("private_data_included") is not False or robot_manifest.get("runtime_download_required") is not False:
+        if robot_manifest.get("native_account_guard_contract") != 1 or robot_manifest.get("platform") != "darwin/" + arch or robot_manifest.get("private_data_included") is not False or robot_manifest.get("runtime_download_required") is not False:
             fail("Complete clean robot runtime required")
         for line in (robot_input / "SHA256SUMS").read_text().splitlines():
             expected, relative = line.split(None, 1)

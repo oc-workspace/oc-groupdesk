@@ -84,6 +84,7 @@ def sync(bridge):
     if not state.get('enabled'):queue+=unfinished_sends(bridge)
     source=getattr(bridge.agent,'source_status',{})
     reader=bool(source.get('connected') and time.time()-source.get('checked_at',0)<90)
+    if status.get('account_session') and not status['account_session'].get('ready'):reader=False
     # A paused instance has no live pulls. Read the in-memory health endpoint;
     # this never requests history or reconciles the raw WeChat database.
     if not state.get('enabled'):
@@ -97,7 +98,8 @@ def sync(bridge):
         'wechat_connected':status.get('wechat_connected') is True,'reader_connected':reader,
         'maibot_connected':bool(bridge.router.check_connection('wechat_linux')),
         'sender_queue_depth':queue,'active_turns':active,'send_inflight':inflight,'stopped':stopped,
-        'cutover_generation':state['activation_generation'],'local_ready':local_ready})
+        'cutover_generation':state['activation_generation'],'local_ready':local_ready,
+        **({'account_session':{key:status['account_session'][key] for key in ['state','reason']}} if 'account_session' in status else {})})
     bridge.health['robot']={k:state[k] for k in ('bot_id','state','revision','activation_generation')}
     try:
         import relogin_recovery

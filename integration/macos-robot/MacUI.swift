@@ -32,13 +32,14 @@ func focusAndSearch(_ window:AXUIElement,_ chat:String)throws{
  let search=fields[0]
  guard AXUIElementSetAttributeValue(search,kAXFocusedAttribute as CFString,kCFBooleanTrue) == .success,
        AXUIElementSetAttributeValue(search,kAXValueAttribute as CFString,chat as CFString) == .success else{throw UIProblem(code:"search_not_accessible")}
- Thread.sleep(forTimeInterval:0.7);budget=1200
+ Thread.sleep(forTimeInterval:0.7);try requireBoundAccount();budget=1200
  let results=nodes(window,0,&budget).filter{e in
   guard [kAXRowRole,kAXButtonRole].contains(text(e,kAXRoleAttribute)) else{return false}
   var subBudget=30
   return nodes(e,0,&subBudget).contains{value($0)==chat}
  }
  guard results.count==1 else{throw UIProblem(code:"group_search_ambiguous")}
+ try requireBoundAccount()
  guard AXUIElementPerformAction(results[0],kAXPressAction as CFString) == .success else{throw UIProblem(code:"group_selection_unavailable")}
  Thread.sleep(forTimeInterval:0.5)
 }
@@ -47,13 +48,16 @@ func preflight(_ chat:String)throws->[String:Any]{
  guard let session=CGSessionCopyCurrentDictionary() as? [String:Any],session["CGSSessionScreenIsLocked"] as? Bool != true else{throw UIProblem(code:"screen_locked")}
  let apps=NSRunningApplication.runningApplications(withBundleIdentifier:"com.tencent.xinWeChat")
  guard apps.count==1,let app=apps.first else{throw UIProblem(code:"wechat_login_required")}
+ try requireBoundAccount(app.processIdentifier)
  let root=AXUIElementCreateApplication(app.processIdentifier)
  let windows=attr(root,kAXWindowsAttribute) as? [AXUIElement] ?? []
  let mains=windows.filter{["微信","WeChat","Weixin"].contains(text($0,kAXTitleAttribute))}
  guard mains.count==1,let window=mains.first,let frame=rect(window),
        attr(window,kAXMinimizedAttribute) as? Bool == false,
        windows.allSatisfy({attr($0,kAXModalAttribute) as? Bool != true}) else{throw UIProblem(code:"wechat_main_window_required")}
+ try requireBoundAccount(app.processIdentifier)
  if !exactHeader(window,frame,chat){_ = app.activate(options:[.activateAllWindows]);try focusAndSearch(window,chat)}
+ try requireBoundAccount(app.processIdentifier)
  guard exactHeader(window,frame,chat) else{throw UIProblem(code:"target_group_not_verified")}
  var budget=1500
  let inputs=nodes(window,0,&budget).filter{e in
@@ -69,12 +73,12 @@ func preflight(_ chat:String)throws->[String:Any]{
   do{
    let args=CommandLine.arguments
    let result:[String:Any]
-   if args.count==2&&args[1]=="self-test"{result=["status":"ready","self_test":true]}
+   if args.count==2&&args[1]=="self-test"{result=["status":"ready","self_test":accountGuardSelfTest()]}
    else if args.count==2&&args[1]=="permissions"{
     _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String:true] as CFDictionary)
     result=["status":"permission_required","accessibility":AXIsProcessTrusted()]
    }
-   else{guard args.count==3&&args[1]=="preflight",!args[2].isEmpty,args[2].count<=200 else{throw UIProblem(code:"invalid_arguments")};result=try preflight(args[2])}
+   else{guard args.count==5&&args[1]=="preflight"&&args[3]=="--account-guard",!args[2].isEmpty,args[2].count<=200 else{throw UIProblem(code:"invalid_arguments")};result=try preflight(args[2])}
    print(String(data:try JSONSerialization.data(withJSONObject:result,options:.sortedKeys),encoding:.utf8)!)
   }catch{let code=(error as? UIProblem)?.code ?? "ui_unavailable";print("{\"status\":\"blocked\",\"error\":\"\(code)\"}");exit(1)}
  }

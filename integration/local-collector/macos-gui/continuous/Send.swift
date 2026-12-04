@@ -20,7 +20,7 @@ func validateArguments(_ args:[String]) throws {
     switch command {
     case "read": values = ["--chat","--snapshot","--composer-top"]
     case "watch": values = ["--chat","--snapshot","--composer-top","--seconds","--interval"]
-    case "send": values = ["--chat","--text","--text-file","--id","--composer-top","--state-dir","--send-key"]; flags = ["--dry-run"]
+    case "send": values = ["--chat","--text","--text-file","--id","--composer-top","--state-dir","--send-key","--account-guard"]; flags = ["--dry-run"]
     case "help","doctor","permissions","self-test": values = []
     default: throw fail("unknown_command")
     }
@@ -83,8 +83,16 @@ func targetWindow() async throws -> (SCWindow, SCDisplay) {
     return (w,d)
 }
 func waitImage(_ session:CaptureSession) async throws -> CGImage {
+    #if GROUPDESK_ACCOUNT_GUARD
+    try requireBoundAccount()
+    #endif
     for _ in 0..<40 {
-        if let image = try session.latest() { return image }
+        if let image = try session.latest() {
+            #if GROUPDESK_ACCOUNT_GUARD
+            try requireBoundAccount()
+            #endif
+            return image
+        }
         try await Task.sleep(for:.milliseconds(50))
     }
     throw fail("no_frame_after_filter_refresh")
@@ -143,6 +151,9 @@ func outgoingContains(_ image:CGImage,left:Double,top:Double,text:String) throws
     return normalized(lines.map(\.text).joined()).contains(normalized(text))
 }
 func requireFrontmost(_ pid:pid_t) throws {
+    #if GROUPDESK_ACCOUNT_GUARD
+    try requireBoundAccount(pid)
+    #endif
     guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { throw fail("wechat_lost_focus") }
 }
 func clickPoint(_ point:CGPoint) throws {
@@ -228,6 +239,9 @@ func sendMessage() async throws {
     }
     let (window,display) = try await targetWindow()
     guard let owner = window.owningApplication, let app = NSRunningApplication(processIdentifier:owner.processID) else { throw fail("wechat_not_running") }
+    #if GROUPDESK_ACCOUNT_GUARD
+    try requireBoundAccount(owner.processID)
+    #endif
     let session = CaptureSession()
     do {
         try await session.start(window:window,display:display,interval:0.25)

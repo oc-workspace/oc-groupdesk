@@ -5,6 +5,7 @@ from pathlib import Path
 os.umask(0o077)
 p=argparse.ArgumentParser();p.add_argument('--app',required=True);p.add_argument('--lab',required=True);p.add_argument('--output',required=True);a=p.parse_args()
 app=Path(a.app).resolve();bundle=app/'Contents/Resources/bundle';lab=Path(a.lab).resolve()
+sys.path.insert(0,str(bundle/'integration/macos-robot/runtime/limits'))
 assert not lab.exists() and Path(sys.executable).resolve().is_relative_to(bundle/'runtime/python')
 lab.mkdir(mode=0o700);home=lab/'synthetic-home';home.mkdir();roots=[]
 def load(name,path):
@@ -50,6 +51,7 @@ def port():
  with socket.socket() as sock:sock.bind(('127.0.0.1',0));return sock.getsockname()[1]
 def args(root,n,extra=''):
  return argparse.Namespace(target=str(root),node_bin=None,postgres_bin=None,admin='admin',admin_password_file=str(pw),project='gd-robot-test',port=n,pg_port=0,origin=None,isolated=True,workers=False,output=str(extra),source=str(extra),passphrase_file=str(key),confirm_empty_target=True)
+lease_stop=None
 checks={};report={'status':'running','checks':checks,'synthetic_only':True,'physical_confirmation_mocked':True,'real_wechat_read_or_send':False}
 def request(path,method='GET',body=None,user=None,bot=None,n=None):
  headers={}
@@ -119,6 +121,27 @@ try:
  checks['allowlisted_group_configuration_and_disabled_defaults']=True
  assert ok('/bots/'+bot+'/onboarding/installation-log',user=admin)[0]['summary']['report_count']>=2
  checks['installation_reports_persisted']=True
+ connection=json.loads((private/'connection.json').read_text())
+ def heartbeat(session_value):
+  origin=f'http://localhost:{number}'
+  headers={'Authorization':'Bearer '+connection['token'],'Content-Type':'application/json'}
+  with urllib.request.urlopen(urllib.request.Request(origin+'/api/runtime/bot-state',headers=headers),timeout=10) as response:runtime=json.loads(response.read())
+  payload={'contract':1,'bot_id':bot,'instance_id':connection['runtime_instance_id'],'account_fingerprint':native['account_fingerprint'],'revision':runtime['revision'],'cutover_generation':runtime['activation_generation'],'wechat_connected':session_value['state']=='ready','reader_connected':session_value['state']=='ready','maibot_connected':session_value['state']=='ready','sender_queue_depth':0,'active_turns':0,'send_inflight':False,'stopped':True,'local_ready':True,'account_session':session_value}
+  req=urllib.request.Request(origin+'/api/runtime/bot-heartbeat',method='POST',headers=headers,data=json.dumps(payload).encode())
+  try:
+   with urllib.request.urlopen(req,timeout=10) as response:return response.status
+  except urllib.error.HTTPError as e:return e.code
+ assert heartbeat({'state':'paused','reason':'other_account'})==200
+ assert heartbeat({'state':'paused','reason':'private-account-identifier'})==400
+ assert flow(bot,admin)['state']=='paused'
+ checks['heartbeat_reports_automatic_pause_without_changing_manual_state']=True
+ import threading
+ from account_session import atomic,binding
+ lease={'contract':1,'binding':binding(json.loads((private/'native.json').read_text())),'state':'paused','reason':'other_account','ready':False,'generation':uuid.uuid4().hex}
+ lease_stop=threading.Event()
+ def refresh_lease():
+  while not lease_stop.is_set():atomic(private/'account-session.json',{**lease,'checked_at':time.time()});lease_stop.wait(.5)
+ lease_thread=threading.Thread(target=refresh_lease,daemon=True);lease_thread.start()
  sys.path.insert(0,str(bundle/'runtime/robot/site-packages'))
  from playwright.sync_api import sync_playwright
  with sync_playwright() as pp:
@@ -128,6 +151,13 @@ try:
   page=context.new_page();page.goto(f'http://localhost:{number}');page.get_by_role('button',name='机器人管理',exact=True).click()
   page.locator('.bot-card').filter(has_text='Synthetic native robot').get_by_role('button',name='继续接入',exact=True).click()
   page.get_by_role('region',name='本机机器人自动安装').wait_for()
+  page.get_by_role('region',name='本机机器人自动安装').get_by_text('已切换到其他微信账号',exact=False).wait_for()
+  page.screenshot(path=str(lab/'native-account-paused.png'),full_page=True)
+  assert heartbeat({'state':'ready','reason':'connected'})==200
+  lease.update(state='ready',reason='connected',ready=True);atomic(private/'account-session.json',{**lease,'checked_at':time.time()})
+  page.get_by_role('button',name='刷新本机状态',exact=True).click()
+  page.get_by_text('后台仍是人工暂停或尚未启用',exact=False).wait_for()
+  checks['ui_explains_switch_pause_and_preserves_manual_pause_on_return']=True
   page.get_by_role('button',name='启动组件并检查连接',exact=True).click()
   dialog=page.get_by_role('dialog',name='确认本机机器人操作');dialog.wait_for();assert dialog.get_by_role('button',name='确认并继续').is_disabled()
   page.screenshot(path=str(lab/'native-onboarding.png'),full_page=True)
@@ -135,6 +165,7 @@ try:
   page.reload();page.get_by_role('region',name='本机机器人自动安装').wait_for()
   checks['ui_task_refresh_persistence_and_explicit_start_confirmation']=True
   browser.close()
+ lease_stop.set();lease_thread.join()
  (root/'data/files/synthetic-material.txt').write_text('synthetic original')
  (private/'synthetic-retained-marker').write_text('synthetic robot backup')
  (root/'native-robot-recovery').mkdir();(root/'native-robot-recovery/synthetic-old-recovery').write_text('synthetic recovery')
@@ -155,6 +186,7 @@ try:
  checks['uninstall_removes_only_own_robot_data_and_keeps_external_backup']=True
  report['status']='passed'
 finally:
+ if lease_stop:lease_stop.set()
  for target in roots:
   if (target/'instance.json').is_file():
    try:s.m.down(args(target,0))

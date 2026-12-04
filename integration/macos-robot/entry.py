@@ -21,9 +21,10 @@ if args.mode=='bridge':
     os.environ.update(json.loads((root/'process-env.json').read_text()));os.chdir(root)
     runpy.run_path(str(BUNDLE/'integration/macos-robot/runtime/bridge/app.py'),run_name='__main__')
 elif args.mode=='reader':
-    from chatlog_reader.engine import Engine,config
+    from chatlog_reader.engine import config
+    from native_reader import NativeEngine
     from chatlog_reader.server import serve
-    cfg=json.loads((root/'native.json').read_text());engine=Engine(config(root/'reader/reader.json'),source=cfg['data_root'],state=root/'reader/state',secrets=root/'reader/secrets')
+    cfg=json.loads((root/'native.json').read_text());engine=NativeEngine(config(root/'reader/reader.json'),directory=root,source=cfg['data_root'],state=root/'reader/state',secrets=root/'reader/secrets')
     serve(engine,(root/'reader/client/api-token').read_text().strip(),host='127.0.0.1',port=cfg['ports']['reader'])
 elif args.mode=='keeper':
     from chatlog_keeper.cli import main

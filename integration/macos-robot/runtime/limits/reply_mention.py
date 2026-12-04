@@ -74,15 +74,16 @@ def mention_failed_before_send(receipt, queued, chat_id, client_id, member):
     }
 
 
-async def deliver(agent, chat_id, text, *, client_id, member, before_fallback, allow_fallback=True):
+async def deliver(agent, chat_id, text, *, client_id, member, before_fallback, allow_fallback=True, expected_generation=None):
+    account_args={'expected_generation':expected_generation} if expected_generation is not None else {}
     if not member:
-        queued = await asyncio.to_thread(agent.send_text, chat_id, text, client_id=client_id)
+        queued = await asyncio.to_thread(agent.send_text, chat_id, text, client_id=client_id,**account_args)
         return await asyncio.to_thread(agent.wait_delivery, queued, timeout=60)
 
     max_chars = SafetyPolicy().max_text_length
     body = shorten(text, max_chars - len(member) - 2)
     queued = await asyncio.to_thread(
-        agent.send_text, chat_id, body, mentions=(member,), client_id=client_id,
+        agent.send_text, chat_id, body, mentions=(member,), client_id=client_id,**account_args,
     )
     receipt = await asyncio.to_thread(agent.wait_delivery, queued, timeout=60)
     if (not allow_fallback or not mention_failed_before_send(receipt, queued, chat_id, client_id, member)
@@ -90,6 +91,6 @@ async def deliver(agent, chat_id, text, *, client_id, member, before_fallback, a
         return receipt
     fallback_id = 'plain-' + hashlib.sha256(client_id.encode()).hexdigest()
     queued = await asyncio.to_thread(
-        agent.send_text, chat_id, shorten(text, max_chars), client_id=fallback_id,
+        agent.send_text, chat_id, shorten(text, max_chars), client_id=fallback_id,**account_args,
     )
     return await asyncio.to_thread(agent.wait_delivery, queued, timeout=60)

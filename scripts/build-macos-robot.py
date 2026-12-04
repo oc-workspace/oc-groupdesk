@@ -34,9 +34,9 @@ def main():
     env=os.environ.copy();env['MACOSX_DEPLOYMENT_TARGET']='15.0'
     def compile(args):subprocess.run(list(map(str,args)),check=True,env=env)
     compile(['xcrun','swiftc','-parse-as-library','-O','-target','arm64-apple-macos15.0',base/'continuous/Capture.swift','-o',bin/'wechat-gui-capture'])
-    compile(['xcrun','swiftc','-parse-as-library','-O','-target','arm64-apple-macos15.0',base/'continuous/SenderCapture.swift',base/'continuous/Send.swift','-o',bin/'wechat-gui-sender'])
+    compile(['xcrun','swiftc','-parse-as-library','-O','-target','arm64-apple-macos15.0','-D','GROUPDESK_ACCOUNT_GUARD',base/'continuous/SenderCapture.swift',base/'continuous/Send.swift',a.source/'integration/macos-robot/AccountGuard.swift','-o',bin/'wechat-gui-sender'])
     compile(['xcrun','swiftc','-parse-as-library','-O','-target','arm64-apple-macos15.0',base/'ReadProbe.swift','-o',bin/'wechat-read-probe'])
-    compile(['xcrun','swiftc','-parse-as-library','-O','-target','arm64-apple-macos15.0',a.source/'integration/macos-robot/MacUI.swift','-o',bin/'wechat-ui-connect'])
+    compile(['xcrun','swiftc','-parse-as-library','-O','-target','arm64-apple-macos15.0',a.source/'integration/macos-robot/MacUI.swift',a.source/'integration/macos-robot/AccountGuard.swift','-o',bin/'wechat-ui-connect'])
     keeper=site/'chatlog_keeper/scripts'
     compile(['xcrun','clang','-O2','-Wall','-Wextra','-mmacosx-version-min=15.0',keeper/'macos_memory_scan.c','-o',keeper/'macos_memory_scan'])
     compile(['xcrun','clang','-dynamiclib','-O2','-mmacosx-version-min=15.0','-Wl,-install_name,@rpath/macos_wechat_key_capture.dylib',keeper/'macos_wechat_key_capture.c','-o',keeper/'macos_wechat_key_capture.dylib'])
@@ -54,7 +54,7 @@ def main():
         d=item['download_info'];url=d['url']
         if url.startswith('file:'):url=next(x['url'] for x in upstream['maibot']['files'] if x['file'].endswith('.whl'))
         packages.append({'name':item['metadata']['name'],'version':item['metadata']['version'],'url':url,'sha256':d['archive_info']['hashes']['sha256']})
-    report={'format':1,'platform':'darwin/arm64','minimum_macos':'15.0','maibot_version':'1.3.18','keeper_commit':lock['upstream_commit'],'private_data_included':False,'runtime_download_required':False,'packages':packages}
+    report={'format':1,'platform':'darwin/arm64','minimum_macos':'15.0','maibot_version':'1.3.18','keeper_commit':lock['upstream_commit'],'private_data_included':False,'runtime_download_required':False,'native_account_guard_contract':1,'packages':packages}
     (a.output/'ROBOT-MANIFEST.json').write_text(json.dumps(report,indent=2)+'\n')
     (a.output/'SHA256SUMS').write_text(''.join(sha(f)+'  '+str(f.relative_to(a.output))+'\n' for f in sorted(a.output.rglob('*')) if f.is_file() and f.name!='SHA256SUMS'))
     print(json.dumps({'status':'prepared','packages':len(packages),'runtime_download_required':False}))

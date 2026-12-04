@@ -269,7 +269,7 @@ class Engine:
                 self.last_success, self.last_error = time.time(), None
             except Exception as exc:
                 allowed = {'awaiting_key','key_invalid','database_snapshot_unavailable','group_mapping_ambiguous',
-                           'self_identity_unavailable','self_identity_changed','message_database_missing'}
+                           'self_identity_unavailable','self_identity_changed','message_database_missing','group_name_changed_or_ambiguous'}
                 self.last_error = str(exc) if str(exc) in allowed else type(exc).__name__
                 # A changed key or account must not leave an old "ready" lease.
                 if self.last_error in {'key_invalid','self_identity_changed','group_mapping_ambiguous'}:

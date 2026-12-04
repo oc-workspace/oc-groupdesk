@@ -99,6 +99,7 @@ def serve(engine, token, host='0.0.0.0', port=5030):
     changes=FileChanges(engine.source,engine.secrets)
     server.monitor=changes
     engine.tracking=changes.tracking
+    if hasattr(engine,'start_session_monitor'):engine.start_session_monitor(stop,changes.wake)
     def run_listener():
         try:synchronize(engine,stop,changes)
         except Exception:
@@ -120,4 +121,5 @@ def serve(engine, token, host='0.0.0.0', port=5030):
         server.server_close()
         worker.join(timeout=15)
         changes.close()
+        if hasattr(engine,'close_session_monitor'):engine.close_session_monitor()
         engine.key = None

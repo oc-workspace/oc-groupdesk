@@ -186,7 +186,8 @@ class Bridge:
         if not path.exists():
             return {'enabled': False, 'send_enabled': False}
         data = json.loads(path.read_text())
-        return {'enabled': data.get('enabled') is True, 'send_enabled': data.get('send_enabled') is True}
+        from native_control import control
+        return control(self,{'enabled': data.get('enabled') is True, 'send_enabled': data.get('send_enabled') is True})
 
     def heartbeat(self):
         self.health['data_source']='chatlog-keeper' if getattr(self.agent,'source_kind',None)=='wechat_database' else 'bowxt-ui'
@@ -202,6 +203,7 @@ class Bridge:
         if not self.control()['send_enabled']:
             LOG.warning('Outbound suppressed: sending disabled')
             return
+        account_generation=self.agent.account_session().get('generation')
         chat=next((c for c in self.chats.values() if info.group_info and info.group_info.group_id==f'bowxt:{c.id}'),None)
         if chat is None or info.platform != PLATFORM:
             LOG.warning('Outbound rejected: target outside allowlist')
@@ -260,8 +262,10 @@ class Bridge:
                         and await asyncio.to_thread(gd.check_remote_revision, current)
                     ))
 
+                if account_generation!=self.agent.account_session().get('generation'):raise Denied('account_changed')
+                check_submission(self.policy,turn_id)
                 result = await deliver(self.agent, chat.id, text, client_id='maibot-' + identifier,
-                                       member=member, before_fallback=before_fallback, allow_fallback=not strict_migration)
+                                       member=member, before_fallback=before_fallback, allow_fallback=not strict_migration,expected_generation=account_generation)
                 status = result.delivery_status
                 self.ledger.finish(identifier, status, result.seq)
                 self.policy.finish_send(identifier, status)
@@ -311,6 +315,7 @@ class Bridge:
                 import recovery
                 recovery.transport(self.policy,True)
                 for delivery in deliveries:
+                    if not self.control()['enabled']:break
                     message = delivery.message
                     try:
                         if self.ledger.seen(message.seq):
@@ -390,7 +395,13 @@ class Bridge:
                 await asyncio.sleep(3)
 
     async def groupdesk_loop(self):
+        previous_session=None;last_sync=0
         while True:
+            current=self.agent.account_session()
+            identity=(current.get('state'),current.get('reason'),current.get('generation'))
+            if identity==previous_session and time.monotonic()-last_sync<30:
+                await asyncio.sleep(1);continue
+            previous_session=identity;last_sync=time.monotonic()
             try:
                 previous=self.policy.cfg.get('managed_groups',{})
                 status=await asyncio.to_thread(bot_runtime.sync,self)
@@ -411,7 +422,7 @@ class Bridge:
                         self.health['request_status_error']=type(exc).__name__
             except Exception as exc:
                 self.health['groupdesk_error']=type(exc).__name__
-            await asyncio.sleep(30)
+            await asyncio.sleep(1)
 
     async def run(self):
         await asyncio.gather(self.router.run(), self.receive_loop(), self.dispatch_loop(), self.groupdesk_loop(), run_interactions(self), run_summaries(self), migration_launch.run(self))

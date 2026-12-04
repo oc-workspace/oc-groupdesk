@@ -16,7 +16,7 @@ import {digest,token,requireCondition} from './security.js';
 
 const setupRequests=new Set<string>();
 const activeJobs=new Map<string,{id:string;cancel:()=>void}>();
-const actions=['cancel','prepare','login','permissions','probe','capture','connect','start','stop'] as const;
+const actions=['cancel','prepare','login','permissions','probe','capture','connect','start','stop','review-send'] as const;
 const input=z.object({action:z.enum(actions),confirmed:z.literal(true),license_accepted:z.boolean().optional(),
  account:z.string().max(128).regex(/^[A-Za-z0-9_-]+$/).optional(),native_ids:z.array(z.string().regex(/^[A-Za-z0-9_-]+@chatroom$/)).max(10).optional()}).strict();
 export function macNativeEnvironment(){
@@ -75,8 +75,9 @@ export function registerMacNativeSetup(app:express.Express){
   const c=await context(req),job=await json(c.status).catch(()=>null),installation=await json(path.join(c.directory,'native-installation.json')).catch(()=>null);
   const directory=await json(path.join(c.directory,'group-directory.json')).catch(()=>null);
   let live:any=null;if(installation){try{const r=await promisify(execFile)(path.join(c.env.bundle,'runtime/python/bin/python3'),['-I','-B',path.join(c.env.bundle,'integration/macos-robot/installer.py'),'status','--instance',c.env.root,'--bot',c.id],{timeout:12000,maxBuffer:65536});live=JSON.parse(r.stdout.trim().split('\n').at(-1)||'{}');}catch{live={online:false};}}
+  const native=await json(path.join(c.directory,'native.json')).catch(()=>null);
   const safeJob=job&&{...job,result:job.result&&{...job.result,account_fingerprint:undefined}};
-  res.json({available:true,live,job:safeJob,prepared:installation?.status==='prepared',groups:directory?.groups||[],reading_authorized:c.task.reader_authorized_by===c.bot.owner_user_id&&!!c.task.reader_authorized_at});
+  res.json({available:true,configured_native_ids:(native?.groups||[]).map((g:any)=>g.native_id),bot_state:c.bot.state,bot_revision:c.bot.revision,live,job:safeJob,prepared:installation?.status==='prepared',groups:directory?.groups||[],reading_authorized:c.task.reader_authorized_by===c.bot.owner_user_id&&!!c.task.reader_authorized_at});
  });
  app.post('/api/bots/:id/native-setup',async(req,res)=>{
   const c=await context(req),body=input.parse(req.body);
@@ -84,7 +85,7 @@ export function registerMacNativeSetup(app:express.Express){
   setupRequests.add(c.id);
   try{
   if(body.action==='cancel'){const job=await json(c.status).catch(()=>null),active=activeJobs.get(c.id);requireCondition(job?.status==='working'&&active?.id===job.id,409,'没有可取消的当前任务；请刷新状态');active!.cancel();await audit(req.admin!.username,'bot.native_mac_cancel',c.id,{job_id:job.id},controlPool);res.json({ok:true});return;}
-  requireCondition(c.bot.state==='paused'||body.action==='stop'||body.action==='start'&&c.bot.state==='active',409,'请先在后台暂停机器人并确认停止，再准备或修改本机环境');
+  requireCondition(c.bot.state==='paused'||body.action==='stop'||body.action==='start'&&c.bot.state==='active'||body.action==='review-send'&&['active','pausing'].includes(c.bot.state),409,'请先在后台暂停机器人并确认停止，再准备或修改本机环境');
   const authorized=c.task.requested_wechat_id===c.bot.wechat_id&&c.task.account_confirmed_by===c.bot.owner_user_id&&!!c.task.account_confirmed_at&&c.task.reader_authorized_by===c.bot.owner_user_id&&!!c.task.reader_authorized_at;
   let payload:any={actor_id:req.admin!.id,actor_label:req.admin!.username,reading_authorized:authorized,license_accepted:body.license_accepted===true},action:string=body.action,callback:((r:any)=>Promise<void>)|undefined;
   if(body.action==='prepare'){
@@ -111,7 +112,7 @@ export function registerMacNativeSetup(app:express.Express){
    payload={actor_id:req.admin!.id,actor_label:req.admin!.username,bot_id:c.id,instance_id:instance,name:c.bot.name,wechat_id:c.bot.wechat_id,connection};
    callback=async r=>{if(r.status==='prepared')await controlPool.query("UPDATE managed_bot_onboarding SET environment_prepared_at=now(),environment_prepared_by=$2,device_os='macos',revision=revision+1,updated_at=now() WHERE bot_id=$1",[c.id,req.admin!.id]);};
   }
-  if(['probe','capture','connect','start'].includes(body.action))requireCondition(authorized,409,'请先完成本人微信账号确认和聊天读取授权');
+  if(['probe','capture','connect','start','review-send'].includes(body.action))requireCondition(authorized,409,'请先完成本人微信账号确认和聊天读取授权');
   if(['probe','capture'].includes(body.action))requireCondition((await installationSummary(c.id)).reading_mode!=='gui',409,'已选择GUI备用。当前自动连接仅支持数据库读取；GUI程序已内置，请展开AI指引完成本微信版本的界面适配和验收，不会自动改用数据库取钥');
   if(body.action==='capture'){action='probe';payload={...payload,account:body.account,active_capture:true,confirm_restart:true};}
   if(body.action==='probe')payload.account=body.account;
