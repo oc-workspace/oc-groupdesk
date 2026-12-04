@@ -84,6 +84,46 @@ try:
  i.sql('groupdesk',"INSERT INTO admins(id,username,password_hash,role,github_id,github_login,permissions) VALUES("+q(otherid)+",'synthetic_other','!github-only','user','synthetic_other','synthetic_other','{\"bots.create\":true,\"bots.manage\":true,\"groups.manage\":true,\"models.manage\":true}')")
  i.sql('groupdesk',"INSERT INTO sessions VALUES("+q(hashlib.sha256(session.encode()).hexdigest())+","+q(otherid)+","+q(csrf)+",now()+interval '1 hour')")
  other={'id':otherid,'cookie':'groupdesk_session='+session,'csrf':csrf}
+ sys.path.insert(0,str(bundle/'runtime/robot/site-packages'))
+ from playwright.sync_api import sync_playwright
+ with sync_playwright() as pp:
+  browser=pp.chromium.launch(executable_path='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless=True,args=['--no-first-run','--disable-background-networking'])
+  for identity,is_admin in [(admin,True),(other,False)]:
+   context=browser.new_context(viewport={'width':1280,'height':900});name,value=identity['cookie'].split('=',1)
+   context.add_cookies([{'name':name,'value':value,'url':f'http://localhost:{number}'}]);page=context.new_page();overview=[]
+   page.on('request',lambda req:overview.append(req.url) if '/api/overview' in req.url else None)
+   page.goto(f'http://localhost:{number}');page.get_by_role('heading',name='机器人管理',exact=True).wait_for()
+   assert page.locator('#workspace-sidebar').is_visible()
+   assert page.get_by_role('button',name='添加机器人',exact=True).is_enabled()
+   page.get_by_role('button',name='开始接入机器人',exact=True).click()
+   page.get_by_role('dialog',name='添加机器人',exact=True).wait_for()
+   page.get_by_role('button',name='取消',exact=True).click()
+   assert page.get_by_role('heading',name='用户管理',exact=True).count()==0
+   page.get_by_role('button',name='模型与用量',exact=True).click();page.get_by_role('button',name='API Key 管理',exact=True).click()
+   page.get_by_role('heading',name='API Key 管理',exact=True).wait_for()
+   page.get_by_role('button',name='内容与人设',exact=True).click();page.get_by_role('button',name='资源共享',exact=True).click()
+   page.get_by_role('heading',name='资源共享',exact=True).wait_for()
+   if is_admin:
+    page.get_by_role('button',name='管理与设置',exact=True).click();page.get_by_role('button',name='用户管理',exact=True).click()
+    page.get_by_role('heading',name='用户管理',exact=True).wait_for()
+   else:
+    assert page.get_by_role('button',name='用户管理',exact=True).count()==0
+   assert page.get_by_role('button',name='群管理',exact=True).count()==0
+   page.get_by_role('button',name='机器人管理',exact=True).click();page.reload()
+   page.get_by_role('heading',name='机器人管理',exact=True).wait_for()
+   if is_admin:page.screenshot(path=str(lab/'empty-workspace-desktop.png'),full_page=True)
+   page.set_viewport_size({'width':390,'height':844})
+   page.get_by_role('button',name='打开全站菜单',exact=True).click()
+   assert page.get_by_role('dialog',name='全站菜单',exact=True).is_visible()
+   page.get_by_role('button',name='API Key 管理',exact=True).click()
+   page.get_by_role('heading',name='API Key 管理',exact=True).wait_for()
+   assert not page.get_by_role('dialog',name='全站菜单',exact=True).count()
+   page.wait_for_function("document.querySelector('#workspace-sidebar').getBoundingClientRect().right <= 0")
+   if is_admin:page.screenshot(path=str(lab/'empty-workspace-mobile.png'),full_page=True)
+   assert not overview,overview
+   context.close()
+  browser.close()
+ checks['empty_admin_and_user_workspace_desktop_mobile_navigation_without_scoped_requests']=True
  bot=ok('/bots','POST',{'name':'Synthetic native robot','wechat_id':'synthetic_native','notes':''},admin,status=201)[0]['id']
  otherbot=ok('/bots','POST',{'name':'Synthetic other robot','wechat_id':'synthetic_other_robot','notes':''},other,status=201)[0]['id']
  for b,u in [(bot,admin),(otherbot,other)]:
