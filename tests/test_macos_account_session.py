@@ -52,7 +52,7 @@ class ReaderSwitchTests(unittest.TestCase):
   self.cfg={'bot_id':str(uuid.uuid4()),'data_root':str(self.root/'wechat'),'account':'robot_account','account_fingerprint':'a'*64,'groups':[{'chat_id':1,'name':'Synthetic group','native_id':'g@chatroom'}]}
   session.atomic(self.robot/'native.json',self.cfg);session.atomic(self.robot/'run-intent.json',{'enabled':True})
   self.engine=NativeEngine({'account':self.cfg['account'],'groups':self.cfg['groups']},directory=self.robot,source=self.cfg['data_root'],state=self.root/'state',secrets=self.robot/'reader/secrets')
-  self.component=Mock();self.engine.component=self.component;self.engine.desktop_status=Mock(return_value=None)
+  self.component=Mock();self.engine.component=self.component;self.engine.desktop_status=Mock(return_value=None);self.engine.model_status=Mock(return_value=True)
   self.current={'state':'original_account','pid':81,'started':'start-1'}
   self.inspector=patch.object(session,'inspect',side_effect=lambda cfg:dict(self.current));self.inspector.start();self.addCleanup(self.inspector.stop)
   self.engine.identity=(81,'start-1');self.engine.observed_since=-10
@@ -131,6 +131,10 @@ class ReaderSwitchTests(unittest.TestCase):
   with patch.object(sender,'account_session',return_value={'ready':True,'generation':'new-session'}),patch.object(sender,'status',side_effect=AssertionError('old callback reached UI')):
    receipt=sender.send_text(1,'old reply','old-reply-id',expected_generation='old-session')
   self.assertEqual(receipt.delivery_status,'failed')
+ def test_failed_model_restart_is_not_reported_as_connected(self):
+  self.engine.model_status.return_value=False
+  with patch.object(Engine,'sync',side_effect=self.success):self.engine.sync()
+  self.assertFalse(session.lease(self.robot,self.cfg)['ready']);self.assertEqual(session.lease(self.robot,self.cfg)['reason'],'component_restart_required')
  def test_mixed_reader_account_configuration_is_rejected(self):
   with self.assertRaisesRegex(ValueError,'native_reader_binding_mismatch'):
    NativeEngine({'account':'daily_account','groups':self.cfg['groups']},directory=self.robot,source=self.cfg['data_root'],state=self.root/'wrong-state',secrets=self.robot/'reader/secrets')

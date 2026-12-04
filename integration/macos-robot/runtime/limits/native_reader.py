@@ -1,5 +1,5 @@
 """Pause the bound database Reader on account switches; recover only with its cached key."""
-import importlib.util,json,subprocess,threading,time,uuid
+import importlib.util,json,socket,subprocess,threading,time,uuid
 from pathlib import Path
 from chatlog_reader.engine import Engine
 import account_session as session
@@ -12,7 +12,7 @@ class NativeEngine(Engine):
         super().__init__(configuration,**kwargs)
         self.identity=None;self.observed_since=0;self.generation=uuid.uuid4().hex
         self.session_ready=False;self.last_reason=None;self.monitor_thread=None
-        self.desired=None;self.attempted=None
+        self.desired=None;self.attempted=None;self.process_module=None;self.proven_model=None;self.model_started_at=0
         self.publish('checking','checking_account')
 
     def publish(self,state,reason,**extra):
@@ -27,17 +27,39 @@ class NativeEngine(Engine):
 
     def component(self,resume):
         # Fixed program entry, same account-private directory, exact PID ownership checks.
-        path=Path(__file__).resolve().parents[2]/'installer.py'
-        spec=importlib.util.spec_from_file_location('native_session_processes',path)
-        m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+        m=self.installer()
         if resume:m.resume_model(self.directory)
         else:m.stop_component(self.directory,'maibot')
+
+    def installer(self):
+        if self.process_module is None:
+            path=Path(__file__).resolve().parents[2]/'installer.py'
+            spec=importlib.util.spec_from_file_location('native_session_processes',path)
+            self.process_module=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.process_module)
+        return self.process_module
+
+    def model_status(self):
+        try:
+            record=json.loads((self.directory/'run/maibot.json').read_text());m=self.installer()
+            if not m.owned_process(self.directory,'maibot',record.get('pid')):return False
+            identity=(record['pid'],record.get('started_at'))
+            if self.proven_model==identity:return True
+            with socket.create_connection(('127.0.0.1',self.native['ports']['ws']),timeout=.3):pass
+            self.proven_model=identity;return True
+        except OSError:return None
+        except Exception:return False
+
+    def publish_connection(self,current):
+        state=self.model_status()
+        if state is True:self.publish('ready','connected',pid=current['pid'],started=current['started'])
+        elif state is None and time.monotonic()-self.model_started_at<60:self.publish('checking','component_starting',pid=current['pid'],started=current['started'])
+        else:self.pause('component_restart_required')
 
     def pause(self,reason):
         if reason=='not_bound':reason='account_unconfirmed'
         if reason in {'account_unconfirmed','account_check_failed','checking_account','other_account','login_required','multiple_wechat','multiple_accounts'}:self.attempted=None
         changed=self.session_ready or self.last_reason!=reason
-        self.session_ready=False;self.last_reason=reason
+        self.session_ready=False;self.last_reason=reason;self.proven_model=None
         self.key=None;self.key_stamp=None;self.last_success=0;self.last_error=reason
         self.signatures.clear();self.contacts={};self.identifiers=set()
         if changed:
@@ -99,8 +121,10 @@ class NativeEngine(Engine):
             self.session_ready=True;self.last_reason=None
             self.publish('ready','connected',pid=current['pid'],started=current['started'])
             if recovering:
-                try:self.component(True)
-                except Exception as exc:self.pause('license_confirmation_required' if str(exc)=='license_confirmation_required' else 'component_restart_required')
+                try:
+                    self.model_started_at=time.monotonic();self.component(True)
+                except Exception as exc:self.pause('license_confirmation_required' if str(exc)=='license_confirmation_required' else 'component_restart_required');return
+            self.publish_connection(current)
 
     def status(self):
         with self.lock:
@@ -112,6 +136,7 @@ class NativeEngine(Engine):
                 return {'ok':False,'source':'chatlog-keeper','state':current.get('state','checking'),'contract':1,'counts':{},'account_session':session.lease(self.directory,self.native)}
             result=super().status()
             result['ok']=bool(result['ok'] and self.session_ready and value.get('ready'))
+            if not result['ok']:result['state']=value.get('reason','checking');result['counts']={}
             result['account_session']=value
             return result
 
@@ -127,7 +152,7 @@ class NativeEngine(Engine):
             if not self.enabled():self.pause('components_stopped');return
             current=self.observe()
             if current is None:return
-            if self.session_ready:self.publish('ready','connected',pid=current['pid'],started=current['started']);return
+            if self.session_ready:self.publish_connection(current);return
             try:
                 st=(self.directory/'reader/secrets/wechat-key.enc').stat();stamp=(st.st_mtime_ns,st.st_size)
             except OSError:stamp=None

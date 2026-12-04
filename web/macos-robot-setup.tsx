@@ -19,6 +19,7 @@ export function MacRobotSetup({botId,api,onUpdate,notify,onAvailable}:{botId:str
  return <section className="onboarding-model-guide mac-native-setup" aria-label="本机机器人自动安装">
  <strong>这台 Mac 可以自动准备机器人</strong>{data.live?.wechat?.version&&data.live.wechat.version!=='unknown'&&<p className="hint">本机微信：{data.live.wechat.version}（构建{data.live.wechat.build}）。授权后会验证实际读取兼容性，组件准备好不代表已读通。</p>}
  {data.live?.account_session&&<div className={data.live.account_session.state==='ready'?'deployment-success':'deployment-notice'} role="status"><strong>{data.live.account_session.state==='ready'?'机器人账号连接已恢复':data.live.account_session.state==='checking'?'正在自动检查账号':'已自动暂停读取与回复'}</strong><p>{nativeSessionMessages[data.live.account_session.reason]||'连接检查进行中，请稍后手动刷新。'}</p>{data.live.account_session.state==='ready'&&data.bot_state!=='active'&&<p>后台仍是人工暂停或尚未启用；不会替你开启。准备好后到机器人接入任务手动启用。</p>}<p className="hint">切回常用账号时自动暂停，不读取其聊天；重新登录原机器人账号后自动检查原读取连接并恢复。监测只检查微信进程和账号文件名，不扫描其他账号的聊天。页面状态仍需手动刷新。</p></div>}
+ {data.live?.account_session?.state==='checking'&&!working&&<LoadingStatus label="正在后台自动核对原账号和恢复连接，完成后请手动刷新状态。"/>}
  <p>MaiBot、读取器和收发桥接已包含在App里，不用再找运行包或输入命令。不会覆盖现有微信，也不会自动向群里发消息。</p>
  <ol><li><b>准备组件：</b>点击下方按钮，程序自动建立本机器人的独立配置；这台Mac会弹出本人确认窗口。</li><li><b>本人登录与授权：</b>在微信完成扫码，再到接入任务确认账号并授权聊天读取；根据系统提示开放辅助功能及屏幕录制权限。</li><li><b>选择群并检查连接：</b>读取群列表后勾选群、完成连接，最后设置Key/模型并启用。</li></ol>
  <div className="bot-setup-actions">
