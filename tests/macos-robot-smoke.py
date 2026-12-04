@@ -94,6 +94,7 @@ try:
    page.on('request',lambda req:overview.append(req.url) if '/api/overview' in req.url else None)
    page.goto(f'http://localhost:{number}');page.get_by_role('heading',name='机器人管理',exact=True).wait_for()
    assert page.locator('#workspace-sidebar').is_visible()
+   assert '\\n' not in page.locator('main').inner_text()
    assert page.get_by_role('button',name='添加机器人',exact=True).is_enabled()
    page.get_by_role('button',name='开始接入机器人',exact=True).click()
    page.get_by_role('dialog',name='添加机器人',exact=True).wait_for()
@@ -118,7 +119,7 @@ try:
    page.get_by_role('button',name='API Key 管理',exact=True).click()
    page.get_by_role('heading',name='API Key 管理',exact=True).wait_for()
    assert not page.get_by_role('dialog',name='全站菜单',exact=True).count()
-   page.wait_for_function("document.querySelector('#workspace-sidebar').getBoundingClientRect().right <= 0")
+   page.locator('#workspace-sidebar').wait_for(state='hidden')
    if is_admin:page.screenshot(path=str(lab/'empty-workspace-mobile.png'),full_page=True)
    assert not overview,overview
    context.close()
