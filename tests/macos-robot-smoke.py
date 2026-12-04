@@ -94,7 +94,7 @@ try:
    page.on('request',lambda req:overview.append(req.url) if '/api/overview' in req.url else None)
    page.goto(f'http://localhost:{number}');page.get_by_role('heading',name='机器人管理',exact=True).wait_for()
    assert page.locator('#workspace-sidebar').is_visible()
-   assert '\\n' not in page.locator('main').inner_text()
+   assert (chr(92)+'n') not in page.locator('main').inner_text()
    assert page.get_by_role('button',name='添加机器人',exact=True).is_enabled()
    page.get_by_role('button',name='开始接入机器人',exact=True).click()
    page.get_by_role('dialog',name='添加机器人',exact=True).wait_for()
